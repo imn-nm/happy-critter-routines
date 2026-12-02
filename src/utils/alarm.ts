@@ -1,5 +1,5 @@
 /**
- * MyToki's alarm rings at wake-up until the child presses the button. A parent can turn it off for
+ * MyToki's alarm rings at wake-up until the child presses the button, or 30 minutes have passed. A parent can turn it off for
  * weekdays (school days) or weekends (days off), split the same way as the wake-up time; a rest day
  * has none. Its time is the wake-up time, so changing one changes the other.
  */

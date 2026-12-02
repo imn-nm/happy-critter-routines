@@ -70,7 +70,7 @@ Using the simulator:
 - **Demo plans:** a school day, running late, a weekend, a free day and a rest day. There are toggles for picture view (under 7), for no internet, and for whether the device is paired with a grown-up's app (unpaired shows the pairing code).
 - **The handheld:** a toggle for sitting on its dock (the night clock from Goodnight on, and charging), a battery level (10% and below shows "Put me on my dock"), and the pretend accelerometer: a round **Tilt** pad (or the arrow keys while the page has focus), **Shake** (600 ms of 1.5 g wobble) and **Knock** (one sharp spike). They drive the motion games on Playtime's second page: Roll home (tilt), Biscuit says (tilt, shake, tap, the button, hold still) and Carrot stack (hold still, tilt). Carrot catch runs on tilt too.
 - **Grown-up actions:** approve a reward, say no to one, give a star, give a streak star, the last streak star, the crash screen.
-- **The morning:** the alarm sounds at wake-up time and the ring turns from sky to lime as the room lights up; the button is "I'm up"; a quick drag down snoozes it for five minutes (twice at most, and nothing on screen says so).
+- **The morning:** the alarm sounds at wake-up time and the ring turns from sky to lime as the room lights up; the button is "I'm up"; a quick drag down snoozes it for five minutes (twice at most, and nothing on screen says so). Half an hour after wake-up the alarm is over whether or not the button was pressed, by the clock: a MyToki that was flat in the morning does not ring when it comes back.
 
 What the device sends (tasks done, chores, reward requests, outfits) appears under **Sent to the server**. The page plays the server's part, so a reload keeps it.
 

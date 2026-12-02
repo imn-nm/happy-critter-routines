@@ -132,7 +132,7 @@ const AlarmCard = ({ child, date, onUpdateChild, onChanged }: Props) => {
         <DialogContent variant="center" className="max-w-[360px]">
           <DialogTitle className="text-[18px] font-semibold">Alarm</DialogTitle>
           <DialogDescription className="text-[13px] text-focus-muted">
-            MyToki rings at wake-up until they press the button. Its time is their wake-up time, so changing one changes the other.
+            MyToki rings at wake-up until they press the button, and stops by itself after 30 minutes. Its time is their wake-up time, so changing one changes the other.
           </DialogDescription>
           <div className="flex flex-col gap-sp-2 pt-sp-2">
             {rows.map(row => {

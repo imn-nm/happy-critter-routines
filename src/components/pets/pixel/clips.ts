@@ -3,7 +3,7 @@ import type { PetOutfit } from "./accessories";
 import {
   bigStar, butterfly, crumbs, dust, fallingLeaves, heart, leaf, risingBubbles,
   sparkles, starBurst, winStars, zzz, ball, goal, tv, easel, floatingBubbles, strokeColour, PICTURE_CELLS,
-  suds, spray, sink, showerHead, showerDrops, toyBox, TOY, desk, writeAt, GARMENT,
+  suds, spray, sink, showerHead, showerDrops, toyBox, TOY, desk, writeAt, GARMENT, strokeCell, BUBBLE,
   piano, keyX, KEY_ROW, musicNote, hoop, basketball, RIM_X, RIM_Y,
   type FrontOpts, type SideOpts, type SleepOpts, type TvScreen, type Garment, type Toy,
 } from "./sprites";
@@ -78,6 +78,15 @@ const withFx = (frame: PixelFrame, draw: (fx: Pix) => void) => {
   return { ...frame, fx };
 };
 
+/** A point on a curve from `a` over the control `c` to `b`. */
+const bez = (a: number, c: number, b: number, u: number) => (1 - u) * (1 - u) * a + 2 * (1 - u) * u * c + u * u * b;
+/**
+ * The pet at rest with its scenery round it. An activity's furniture (the
+ * desk, the easel, the basin, the goal, the hoop) is there from its first
+ * frame to its last: only what the pet holds comes and goes.
+ */
+const resting = (dress: (frame: PixelFrame) => PixelFrame): Seg => (_l, _i, o) => dress(S({}, o));
+
 /** Hop round from the 3/4 view to face the child: 7 frames. */
 const turnToYou = (): [number, Seg][] => [
   [3, (_l, _i, o) => S({ perk: true }, o)],
@@ -93,8 +102,21 @@ const turnBack = (): [number, Seg][] => [
 ];
 
 // ---------- Idle: the resting 3/4 view, a blink now and then ----------
+// A blink, ears up, a look at the child (the head comes with the eyes), a sniff,
+// a hiccup it is a little embarrassed about, a double blink. Twelve seconds.
+const idling: Seg = (l, _i, o) => {
+  if (l === 10 || l === 11) return S({ eyes: "blink" }, o);
+  if (l >= 24 && l < 28) return S({ perk: true }, o);
+  if (l >= 44 && l < 58) return S({ toYou: true, eyes: l === 50 || l === 51 ? "blink" : "open" }, o);
+  if (l >= 70 && l < 80) return S({ sniff: l % 2 === 0 }, o);
+  if (l === 88) return { r: squash(side({ outfit: o }), 1.06, 0.92), x: SX, y: SY };
+  if (l === 89 || l === 90) return S({ mouth: "o", perk: true }, o, { y: SY - (l === 89 ? 2 : 1) });
+  if (l >= 91 && l < 104) return S({ blush: true, eyes: l < 96 ? "down" : l === 99 || l === 100 ? "blink" : "open", mouth: l >= 100 ? "smile" : undefined }, o);
+  if (l === 116 || l === 117 || l === 120 || l === 121) return S({ eyes: "blink" }, o);
+  return S({}, o);
+};
 const Idle = build([
-  [48, restBlink(20)],
+  [144, idling],
   [1, neutral],
 ]);
 
@@ -116,30 +138,48 @@ const Wave = build([
   [1, neutral],
 ]);
 
-// ---------- Celebrate: faces the child and jumps in the T pose ----------
+// ---------- Celebrate: turns to face the child once, then stays facing them and jumps ----------
+// The turn is the intro and is never repeated: while the celebration goes on,
+// the loop is three jumps in the T pose and a breath, all in the front view.
+// The turn back to the 3/4 view is the outro.
 const CHEER: FrontOpts = { pose: "t", eyes: "happy", mouth: "yay", blush: true };
-const cheerFx = (frame: PixelFrame, i: number) => withFx(frame, fx => {
-  bigStar(fx, i - 10, 63, 3);
-  starBurst(fx, i - 10, 38, 18);
-  starBurst(fx, i - 17, 38, 18);
-});
+const CHEER_AT = 8;     // the turn (7 frames) and a smile
+const CHEER_LOOP = 26;
+const cheerFx = (frame: PixelFrame, i: number) => {
+  const k = i - CHEER_AT;   // the stars come with each loop's first jump
+  return withFx(frame, fx => {
+    bigStar(fx, k - 2, 63, 3);
+    starBurst(fx, k - 2, 38, 18);
+    starBurst(fx, k - 9, 38, 18);
+  });
+};
+const cheerDown: Seg = (_l, i, o) => cheerFx({ r: squash(front({ ...CHEER, outfit: o }), 1.1, 0.88), x: FX, y: SY }, i);
+const cheerUp: Seg = (_l, i, o) => cheerFx({ r: squash(front({ ...CHEER, outfit: o }), 0.94, 1.08), x: FX, y: SY - 3 }, i);
 const Celebrate = build([
   ...turnToYou(),
-  [2, (_l, _i, o) => ({ r: squash(front({ mouth: "smile", outfit: o }), 1.1, 0.86), x: FX, y: SY })],
-  [1, (_l, i, o) => cheerFx({ r: squash(front({ ...CHEER, outfit: o }), 0.94, 1.08), x: FX, y: SY - 3 }, i)],
+  [1, (_l, _i, o) => F({ mouth: "smile" }, o)],
+  // The loop.
+  [2, cheerDown],
+  [1, cheerUp],
   [3, (l, i, o) => cheerFx(F(CHEER, o, { y: SY - [6, 7, 6][l] }), i)],
   [1, (_l, i, o) => cheerFx(F(CHEER, o, { y: SY - 3 }), i)],
-  [2, (_l, i, o) => cheerFx({ r: squash(front({ ...CHEER, outfit: o }), 1.1, 0.88), x: FX, y: SY }, i)],
-  [1, (_l, i, o) => cheerFx({ r: squash(front({ ...CHEER, outfit: o }), 0.94, 1.08), x: FX, y: SY - 3 }, i)],
+  [2, cheerDown],
+  [1, cheerUp],
   [2, (_l, i, o) => cheerFx(F(CHEER, o, { y: SY - 5 }), i)],
   [1, (_l, i, o) => cheerFx(F(CHEER, o, { y: SY - 2 }), i)],
-  [2, (_l, i, o) => cheerFx({ r: squash(front({ ...CHEER, outfit: o }), 1.1, 0.88), x: FX, y: SY }, i)],
-  [8, (l, i, o) => cheerFx(F({ ...CHEER, flap: (l >> 1) % 2 === 1 }, o), i)],
+  [2, cheerDown],
+  [1, cheerUp],
+  [3, (l, i, o) => cheerFx(F(CHEER, o, { y: SY - [6, 7, 6][l] }), i)],
+  [1, (_l, i, o) => cheerFx(F(CHEER, o, { y: SY - 3 }), i)],
+  [2, cheerDown],
+  [4, (l, i, o) => cheerFx(F({ ...CHEER, flap: (l >> 1) % 2 === 1 }, o), i)],
+  // Identical to the loop's first frame. Outro: a smile, and back to the 3/4 view.
+  [1, (_l, _i, o) => ({ r: squash(front({ ...CHEER, outfit: o }), 1.1, 0.88), x: FX, y: SY })],
   [2, (_l, _i, o) => F({ mouth: "smile", blush: true }, o)],
   ...turnBack(),
   [7, neutral],
   [1, neutral],
-]);
+], [CHEER_AT, CHEER_AT + CHEER_LOOP]);
 
 // ---------- Encourage: faces the child, bounces and flaps, a heart floats up ----------
 const Encourage = build([
@@ -258,7 +298,12 @@ const Reading = build([
   [1, (_l, _i, o) => S({ book: [0, 0] }, o)],
   [READ, (l, _i, o) => S({ book: [0, 0], eyes: l === 8 || l === 9 ? "blink" : "open" }, o)],
   [TURN, (l, _i, o) => S({ book: [0, ((l >> 1) + 1) as 1 | 2 | 3], eyes: "up" }, o)],
-  [READ, (l, _i, o) => S({ book: [0, 0], perk: l === 6 || l === 7 }, o)],
+  [READ, (l, _i, o) => S(
+    l < 4 ? { book: [0, 0] }
+      // The good part: a gasp, then a giggle.
+      : l < 9 ? { book: [0, 0], perk: true, mouth: "o" }
+      : { book: [0, 0], eyes: "happy", blush: true, mouth: "smile", headDy: l % 2 },
+    o)],
   [TURN, (l, _i, o) => S({ book: [0, ((l >> 1) + 1) as 1 | 2 | 3], eyes: "up" }, o)],
   [4, (_l, _i, o) => S({ book: [0, 0] }, o)],
   [12, (l, _i, o) => withFx(S({ book: [0, 0], eyes: "happy", blush: true }, o), fx => sparkles(fx, l, SX + 22, SY + 2))],
@@ -274,7 +319,7 @@ const GAME_INTRO = 4;
 const TV_X = 1;
 const withTv = (frame: PixelFrame, screen: TvScreen, f = 0) => withFx(frame, fx => tv(fx, TV_X, FLOOR, screen, f));
 const Gaming = build([
-  [1, neutral],
+  [1, resting(f => withTv(f, "off"))],
   [1, (_l, _i, o) => withTv(S({ remote: [3, false] }, o), "off")],
   [1, (_l, _i, o) => withTv(S({ remote: [1, false] }, o), "off")],
   [1, (_l, _i, o) => withTv(S({ remote: [0, true] }, o), "line")],
@@ -288,8 +333,8 @@ const Gaming = build([
   [1, (_l, _i, o) => withTv(S({ remote: [0, true] }, o), "line")],
   [1, (_l, _i, o) => withTv(S({ remote: [0, false] }, o), "dot")],
   [2, (_l, _i, o) => withTv(S({ remote: [2, false] }, o), "off")],
-  [3, neutral],
-  [1, neutral],
+  [3, resting(f => withTv(f, "off"))],
+  [1, resting(f => withTv(f, "off"))],
 ], [GAME_INTRO, GAME_INTRO + PLAY]);
 
 // ---------- BrushingTeeth: side to side, up and down, then a sparkly grin ----------
@@ -302,17 +347,27 @@ const scrub = (l: number, o: PetOutfit | null) => {
     fx => risingBubbles(fx, l, SX + 2 + mx, SY + 19 + my, SCRUB),
   );
 };
+// Head back, eyes shut, bubbles: a gargle, with the brush held down out of the way.
+const GARGLE = 10;
+const gargle = (l: number, o: PetOutfit | null) => {
+  const [mx, my] = castShift("face");
+  return withFx(
+    S({ eyes: "blink", mouth: "o", headDy: -1, foam: l < 8 ? 3 : 1, brush: [0, 3] }, o),
+    fx => risingBubbles(fx, l * 2, SX + 2 + mx, SY + 18 + my, SCRUB),
+  );
+};
 const BrushingTeeth = build([
   [2, neutral],
   [2, (_l, _i, o) => S({ brush: [0, 3] }, o)],
   [1, (_l, _i, o) => S({ brush: [0, 1] }, o)],
   [SCRUB, (l, _i, o) => scrub(l, o)],
+  [GARGLE, (l, _i, o) => gargle(l, o)],
   [1, (_l, _i, o) => scrub(0, o)],
   [2, (_l, _i, o) => S({ foam: 1, brush: [0, 3] }, o)],
   [14, (l, _i, o) => withFx(S({ eyes: "happy", mouth: "grin", blush: true }, o), fx => { if (l >= 1) sparkles(fx, l, SX - 7, SY + 18); })],
   [3, neutral],
   [1, neutral],
-], [BRUSH_INTRO, BRUSH_INTRO + SCRUB]);
+], [BRUSH_INTRO, BRUSH_INTRO + SCRUB + GARGLE]);
 
 // ---------- LeafChase: watches a leaf fall, hops after it, sniffs, hops home ----------
 // Ten seconds, for the routine that plays inside the timer ring.
@@ -381,11 +436,45 @@ const juggle = (l: number, o: PetOutfit | null): PixelFrame => {
   const r = side({ kick: t <= 1, eyes: eyesNow, outfit: o });
   return withPitch({ r: t === 0 ? squash(r, 1.04, 0.96) : r, x: SX, y: SY }, fx => ball(fx, BALL_X, y, t >> 1));
 };
+/**
+ * The third touch goes high and lands on the pet's highest point (the rabbit's
+ * ear tip). It balances there, wobbling, gets flicked off, and drops back to
+ * the foot. Where that point is comes from the drawing, so it is right for
+ * every character.
+ */
+const CATCH = JUGGLE * 2;
+const catchOnTop = (l: number, o: PetOutfit | null): PixelFrame => {
+  const body = side({ outfit: o });
+  const top = body.bounds().y0;
+  // The leftmost run of cells in the top row: one ear tip, not the gap between two.
+  const tops: number[] = [];
+  body.each((x, y) => { if (y === top) tops.push(x); });
+  tops.sort((a, b) => a - b);
+  let end = 0;
+  while (end + 1 < tops.length && tops[end + 1] === tops[end] + 1) end++;
+  const ex = SX + Math.round((tops[0] + tops[end]) / 2) - 2, ey = SY + top - 5;
+  if (l < 10) {
+    const u = l / 9;
+    const at: [number, number] = [Math.round(BALL_X + (ex - BALL_X) * u), Math.round(bez(BALL_KICK_Y, -16, ey, u))];
+    const r = side({ kick: l <= 1, eyes: l <= 1 ? "down" : "up", outfit: o });
+    return withPitch({ r: l === 0 ? squash(r, 1.04, 0.96) : r, x: SX, y: SY }, fx => ball(fx, at[0], at[1], l >> 1));
+  }
+  if (l < 18) {
+    const wob = [0, 1, 0, -1][(l - 10) % 4];
+    return withPitch(S({ eyes: "up", mouth: "o" }, o), fx => ball(fx, ex + wob, ey, 0));
+  }
+  if (l === 18) return withPitch(S({ eyes: "up", perk: true }, o), fx => ball(fx, ex, ey - 3, 1));
+  const u = (l - 18) / 6;
+  return withPitch(S({ eyes: u < 0.5 ? "up" : "down" }, o),
+    fx => ball(fx, Math.round(ex + (BALL_X - ex) * u), Math.round(bez(ey - 3, ey - 12, BALL_KICK_Y, u)), l >> 1));
+};
+const atRest = (x: number): Seg => resting(f => withPitch(f, fx => ball(fx, x, BALL_GROUND_Y, 0)));
 const Soccer = build([
-  [1, neutral],
+  [1, atRest(-6)],
   [5, (l, i, o) => withPitch(S({ perk: l >= 1, eyes: l >= 1 ? "down" : "open" }, o), fx => ball(fx, -6 + Math.round(25 * (i / 5)), BALL_GROUND_Y, i))],
   // The loop.
-  [JUGGLE * JUGGLES, (l, _i, o) => juggle(l, o)],
+  [JUGGLE * (JUGGLES - 2), (l, _i, o) => juggle(l, o)],
+  [CATCH, (l, _i, o) => catchOnTop(l, o)],
   [1, (_l, _i, o) => juggle(0, o)],
   [2, (l, _i, o) => withPitch({ r: squash(side({ eyes: "down", outfit: o }), 1.06, 0.92), x: SX, y: SY }, fx => ball(fx, BALL_X, BALL_KICK_Y + 1 + l, 0))],
   [1, (_l, _i, o) => withPitch(S({ kick: true, eyes: "open" }, o), fx => ball(fx, BALL_X - 2, BALL_KICK_Y - 1, 1))],
@@ -413,8 +502,8 @@ const Soccer = build([
   [1, (_l, _i, o) => juggle(0, o)],
   [2, (l, _i, o) => withPitch(S({ eyes: "down" }, o), fx => ball(fx, BALL_X, BALL_KICK_Y + 1 + l, 0))],
   [7, (l, _i, o) => withPitch(S({ mouth: "smile", blush: true }, o), fx => ball(fx, BALL_X - 2 * (l + 1), BALL_GROUND_Y, l))],
-  [3, neutral],
-  [1, neutral],
+  [3, atRest(BALL_X - 14)],
+  [1, atRest(BALL_X - 14)],
 ], [SOCCER_INTRO, SOCCER_INTRO + SOCCER_LOOP]);
 
 // ---------- Drawing: a picture on the easel, stroke by stroke, then a fresh page ----------
@@ -428,34 +517,51 @@ const EASEL_X = 1;
 const BOB = [0, -1, -2, -1];
 const withEasel = (frame: PixelFrame, drawn: number, turning = false) =>
   withFx(frame, fx => easel(fx, EASEL_X, FLOOR, drawn, turning));
+/**
+ * A paintbrush from the paw to the cell being painted, so the tip is always on
+ * the picture. The paw stays on the chest; the brush is as long as it needs to
+ * be. With no stroke it is held ready, pointing at the paper.
+ */
+const withBrush = (frame: PixelFrame, n: number | null, colour: string) => withFx(frame, fx => {
+  const [hx, hy] = castShift("hold");
+  const x0 = SX - 1 + hx, y0 = SY + 28 + hy;
+  const [tx, ty] = n == null ? [x0 - 7, y0 - 2] : strokeCell(EASEL_X, FLOOR, n);
+  const steps = Math.max(Math.abs(tx - x0), Math.abs(ty - y0), 1);
+  for (let k = 0; k <= steps; k++) {
+    const x = Math.round(x0 + ((tx - x0) * k) / steps), y = Math.round(y0 + ((ty - y0) * k) / steps);
+    // A wooden handle, a metal band, and the last two cells loaded with paint.
+    fx.set(x, y, k >= steps - 1 ? colour : k === steps - 2 ? "q" : "u");
+  }
+});
+const painter = (o: PetOutfit | null, opts: SideOpts = {}) => S({ rub: [0, -1], ...opts }, o);
 const drawing = (l: number, o: PetOutfit | null): PixelFrame => {
   if (l < 36) {
     const drawn = Math.min(PICTURE_CELLS, Math.floor((PICTURE_CELLS * l) / DRAW_STROKES));
-    const c = strokeColour(Math.max(0, drawn - 1));
-    return withEasel(S({ crayon: [BOB[l % 4], c], eyes: l === 20 || l === 21 ? "blink" : "open" }, o), drawn);
+    const n = Math.max(0, drawn - 1);
+    return withBrush(withEasel(painter(o, { eyes: l === 20 || l === 21 ? "blink" : "open" }), drawn), n, strokeColour(n));
   }
   if (l < 46) {
     return withFx(
-      withEasel(S({ crayon: [2, strokeColour(PICTURE_CELLS - 1)], eyes: "happy", blush: true, mouth: "smile" }, o), PICTURE_CELLS),
+      withBrush(withEasel(painter(o, { eyes: "happy", blush: true, mouth: "smile" }), PICTURE_CELLS), null, strokeColour(PICTURE_CELLS - 1)),
       fx => sparkles(fx, l, EASEL_X + 13, FLOOR - 26),
     );
   }
   return l === 46
-    ? withEasel(S({ crayon: [1, "Y"], perk: true }, o), PICTURE_CELLS, true)
-    : withEasel(S({ crayon: [1, "Y"] }, o), 0);
+    ? withBrush(withEasel(painter(o, { perk: true }), PICTURE_CELLS, true), null, "Y")
+    : withBrush(withEasel(painter(o), 0), null, "Y");
 };
 const Drawing = build([
-  [1, neutral],
-  [1, (_l, _i, o) => withEasel(S({ crayon: [3, "Y"] }, o), 0)],
-  [1, (_l, _i, o) => withEasel(S({ crayon: [2, "Y"] }, o), 0)],
-  [1, (_l, _i, o) => withEasel(S({ crayon: [1, "Y"] }, o), 0)],
+  [1, resting(f => withEasel(f, 0))],
+  [1, (_l, _i, o) => withEasel(S({ rub: [0, 2] }, o), 0)],
+  [1, (_l, _i, o) => withEasel(S({ rub: [0, 1] }, o), 0)],
+  [1, (_l, _i, o) => withBrush(withEasel(painter(o), 0), null, "Y")],
   [DRAW, (l, _i, o) => drawing(l, o)],
-  // Identical to the loop's first frame. Outro: put the crayon down.
+  // Identical to the loop's first frame. Outro: put the brush down.
   [1, (_l, _i, o) => drawing(0, o)],
-  [1, (_l, _i, o) => withEasel(S({ crayon: [2, "Y"] }, o), 0)],
-  [1, (_l, _i, o) => withEasel(S({ crayon: [3, "Y"] }, o), 0)],
-  [3, neutral],
-  [1, neutral],
+  [1, (_l, _i, o) => withBrush(withEasel(painter(o), 0), null, "Y")],
+  [1, (_l, _i, o) => withEasel(S({ rub: [0, 2] }, o), 0)],
+  [3, resting(f => withEasel(f, 0))],
+  [1, resting(f => withEasel(f, 0))],
 ], [DRAW_INTRO, DRAW_INTRO + DRAW]);
 
 // ---------- Bubbles: blows through the wand and watches the bubbles float off ----------
@@ -474,7 +580,22 @@ const blowing = (l: number, o: PetOutfit | null): PixelFrame => {
       ? { wand: [0, false], mouth: "o", eyes: "happy" }
       : { wand: [0, true], eyes: l === 40 || l === 41 ? "blink" : "up", mouth: l >= 32 ? "smile" : undefined, blush: l >= 32, perk: l === 14 || l === 15 || l === 34 || l === 35 };
   const [hx, hy] = castShift("hold");
-  return withFx(S(opts, o), fx => floatingBubbles(fx, l, WAND_X + hx, WAND_Y + hy, BLOWN));
+  const [fx0, fy0] = castShift("face");
+  // One more bubble comes back and lands on its nose. It goes cross-eyed, the
+  // bubble pops, it blinks, and it is delighted.
+  const nx = SX + 3 + fx0, ny = SY + 18 + fy0;
+  const look: SideOpts = l >= 38 && l < 44 ? { wand: [0, true], eyes: "down" }
+    : l === 44 || l === 45 ? { wand: [0, true], eyes: "blink", perk: true }
+    : l >= 46 ? { wand: [0, true], eyes: "happy", blush: true, mouth: "smile" }
+    : opts;
+  return withFx(S(look, o), fx => {
+    floatingBubbles(fx, l, WAND_X + hx, WAND_Y + hy, BLOWN);
+    if (l >= 30 && l < 40) {
+      const u = (l - 30) / 10;
+      fx.stamp(BUBBLE[u < 0.3 ? 2 : 3], Math.round(WAND_X + hx - 3 + (nx - (WAND_X + hx - 3)) * u), Math.round(bez(WAND_Y + hy - 2, WAND_Y + hy - 16, ny, u)));
+    } else if (l >= 40 && l < 44) fx.stamp(BUBBLE[3], nx, ny);
+    else if (l === 44) for (const [dx, dy] of [[-1, -1], [4, -1], [-1, 4], [4, 4]]) fx.set(nx + dx, ny + dy, "f");
+  });
 };
 const Bubbles = build([
   [1, neutral],
@@ -527,7 +648,7 @@ const homework = (l: number, o: PetOutfit | null): PixelFrame => {
   return withDesk(S({ pencil: [1, 0], eyes: "down" }, o), (1 + ((l - 58) >> 1)) as 1 | 2 | 3);
 };
 const Homework = build([
-  [1, neutral],
+  [1, resting(f => withDesk(f))],
   [1, (_l, _i, o) => withDesk(S({ pencil: [1, 3] }, o))],
   [1, (_l, _i, o) => withDesk(S({ pencil: [0, 1] }, o))],
   [1, (_l, _i, o) => withDesk(S({ pencil: [-1, -1] }, o))],
@@ -536,8 +657,8 @@ const Homework = build([
   [1, (_l, _i, o) => homework(0, o)],
   [1, (_l, _i, o) => withDesk(S({ pencil: [-1, -1] }, o))],
   [1, (_l, _i, o) => withDesk(S({ pencil: [1, 3] }, o))],
-  [3, neutral],
-  [1, neutral],
+  [3, resting(f => withDesk(f))],
+  [1, resting(f => withDesk(f))],
 ], [HW_INTRO, HW_INTRO + HOMEWORK]);
 
 // ---------- WashHands: paws scrubbed under the tap, suds, a rinse, a shake dry ----------
@@ -562,7 +683,7 @@ const washing = (l: number, o: PetOutfit | null): PixelFrame => {
   );
 };
 const WashHands = build([
-  [1, neutral],
+  [1, resting(f => withSink(f, false))],
   [1, (_l, _i, o) => withSink(S({ rub: [0,2] }, o), false)],
   [1, (_l, _i, o) => withSink(S({ rub: [0, 0] }, o), true, 0)],
   [WASH, (l, _i, o) => washing(l, o)],
@@ -574,8 +695,8 @@ const WashHands = build([
     return withFx(withSink(S({ rub: [0, l % 2 ? -1 : 1], eyes: "happy" }, o), false), fx => spray(fx, l, SX + 2 + hx, SY + 28 + hy, FLOOR));
   }],
   [8, (l, _i, o) => withFx(withSink(S({ eyes: "happy", mouth: "grin", blush: true }, o), false), fx => sparkles(fx, l, SX + 22, SY + 2))],
-  [3, neutral],
-  [1, neutral],
+  [3, resting(f => withSink(f, false))],
+  [1, resting(f => withSink(f, false))],
 ], [WASH_INTRO, WASH_INTRO + WASH]);
 
 // ---------- Shower: water on, a shampoo that foams up, a rinse, a shake dry ----------
@@ -588,6 +709,8 @@ const wet = (frame: PixelFrame, f: number, until = Infinity) => withFx(frame, fx
 });
 const showering = (l: number, o: PetOutfit | null): PixelFrame => {
   if (l < 12) return wet(S({ eyes: "happy", mouth: "smile" }, o), l);
+  // Very pleased with its foam hairdo: a look and a grin before the rinse.
+  if (l >= 30 && l < 36) return withFx(wet(S({ mouth: "grin", headFoam: 3 }, o), l), fx => sparkles(fx, l, SX + 20, SY - 4));
   if (l < 36) {
     const opts: SideOpts = { eyes: "happy", mouth: "o", headFoam: 1 + ((l - 12) >> 3), outfit: o };
     const [mx, my] = castShift("face");
@@ -595,10 +718,14 @@ const showering = (l: number, o: PetOutfit | null): PixelFrame => {
     return withFx(wet({ r, x: SX, y: SY }, l), fx => risingBubbles(fx, l - 12, SX + 14 + mx, SY + 6 + my, 24));
   }
   if (l < 48) return wet(S({ eyes: "blink", headFoam: 3 - ((l - 36) >> 2) }, o), l);
-  return wet(S({ eyes: "happy", blush: true, sniff: l % 2 === 1 }, o), l);
+  // A song to finish, a note floating off with each line.
+  return withFx(
+    wet(S({ eyes: "happy", blush: true, mouth: ((l - 48) >> 1) % 2 ? "o" : "yay" }, o), l),
+    fx => { musicNote(fx, l - 48, SX - 6, SY + 22, 1, 12); musicNote(fx, l - 53, SX - 9, SY + 26, 2, 7); },
+  );
 };
 const Shower = build([
-  [1, neutral],
+  [1, resting(f => withFx(f, showerHead))],
   [2, (_l, _i, o) => withFx(S({ perk: true, eyes: "up" }, o), showerHead)],
   // The water comes on from the top.
   [4, (l, _i, o) => wet(S({ eyes: "up" }, o), SHOWER - 4 + l, 10 + l * 8)],
@@ -611,8 +738,8 @@ const Shower = build([
     fx => { showerHead(fx); spray(fx, l, SX + 14, SY + 12, FLOOR); spray(fx, l + 3, SX + 8, SY + 26, FLOOR); },
   )],
   [6, (l, _i, o) => withFx(S({ eyes: "happy", blush: true, mouth: "smile" }, o), fx => { showerHead(fx); sparkles(fx, l, SX + 22, SY + 2); })],
-  [3, neutral],
-  [1, neutral],
+  [3, resting(f => withFx(f, showerHead))],
+  [1, resting(f => withFx(f, showerHead))],
 ], [SHOWER_INTRO, SHOWER_INTRO + SHOWER]);
 
 // ---------- Tidy: three toys tossed into the toy box, the lid shut, then they bounce out again ----------
@@ -635,6 +762,15 @@ const tossing = (k: number, t: number, o: PetOutfit | null): PixelFrame => {
   if (t === 4) return tidyFx({ r: squash(side({ eyes: "down", toy: [1, toy], outfit: o }), 1.06, 0.92), x: SX, y: SY }, k + 1, "open");
   if (t < 8) return tidyFx(S({ toy: [0, toy], eyes: "happy" }, o), k + 1, "open");
   if (t === 8) return tidyFx(S({ toy: [-2, toy], perk: true }, o), k + 1, "open");
+  if (k === 2 && t < 15) {
+    // Thrown far too high: it leaves the top of the screen, and comes straight down into the box.
+    const [hx, hy] = castShift("hold");
+    const w = TOY[toy][0].length;
+    const x0 = SX - 1 - w + hx, y0 = SY + 24 + hy, x1 = BOX_X + 6 - (w >> 1);
+    if (t < 12) { const u = (t - 8) / 3; return tidyFx(S({ eyes: "up" }, o), k + 1, "open", [toy, x0 + (x1 - x0) * u, y0 - (y0 + 14) * u]); }
+    if (t < 14) return tidyFx(S({ eyes: "up", mouth: "o" }, o), k + 1, "open");
+    return tidyFx(S({ eyes: "up", mouth: "o", perk: true }, o), k + 1, "open", [toy, x1, FLOOR - 22]);
+  }
   if (t < 15) {
     const [hx, hy] = castShift("hold");
     const w = TOY[toy][0].length;
@@ -673,12 +809,12 @@ const tidying = (l: number, o: PetOutfit | null): PixelFrame => {
   return tidyFx(S({ eyes: "happy", mouth: "smile" }, o), 0, "open");
 };
 const Tidy = build([
-  [1, neutral],
+  [1, resting(f => tidyFx(f, 0, "open"))],
   [TIDY, (l, _i, o) => tidying(l, o)],
   // Identical to the loop's first frame.
   [1, (_l, _i, o) => tidying(0, o)],
-  [3, neutral],
-  [1, neutral],
+  [3, resting(f => tidyFx(f, 0, "open"))],
+  [1, resting(f => tidyFx(f, 0, "open"))],
 ], [1, 1 + TIDY]);
 
 // ---------- GetDressed: tosses a hat on, pops a scarf on, twirls; then another outfit ----------
@@ -737,7 +873,7 @@ const GetDressed = build([
   [1, neutral],
 ], [3, 3 + DRESS_HALF * 2]);
 
-// ---------- WakeUp: sleepy eyes, a big yawn, a stretch to the child, rubs an eye, shakes the ears ----------
+// ---------- WakeUp: sleepy eyes, a big yawn, a stretch to the child, a slow blink, shakes the ears ----------
 const WAKE = 60;
 const WAKE_INTRO = 4;
 const waking = (l: number, o: PetOutfit | null): PixelFrame => {
@@ -757,7 +893,7 @@ const waking = (l: number, o: PetOutfit | null): PixelFrame => {
   if (l === 33) return { r: squash(front({ outfit: o }), 1.08, 0.9), x: FX, y: SY };
   if (l === 34) return { r: squash(side({ outfit: o }), 0.96, 1.05), x: SX, y: SY - 2 };
   if (l === 35) return { r: squash(side({ outfit: o }), 1.06, 0.92), x: SX, y: SY };
-  if (l < 44) return S({ eyes: "half", rub: [l % 2, -10 + ((l >> 1) % 2)] }, o);
+  if (l < 44) return S({ eyes: l === 39 || l === 40 ? "blink" : "half" }, o);
   if (l < 50) return S({ perk: l % 2 === 0 }, o, { x: SX + (l % 2 ? 1 : -1) });
   if (l < 58) return withFx(S({ eyes: "happy", mouth: "smile", blush: true }, o), fx => sparkles(fx, l, SX + 22, SY + 2));
   return S({ eyes: l === 58 ? "open" : "half" }, o);
@@ -795,7 +931,7 @@ const playing = (l: number, o: PetOutfit | null): PixelFrame => {
   );
 };
 const Piano = build([
-  [1, neutral],
+  [1, resting(f => withPiano(f))],
   [1, (_l, _i, o) => withPiano(S({ rub: [0, 0] }, o))],
   [1, (_l, _i, o) => withPiano(S({ rub: [-1, -3] }, o))],
   [PIANO, (l, _i, o) => playing(l, o)],
@@ -803,12 +939,13 @@ const Piano = build([
   [1, (_l, _i, o) => playing(0, o)],
   [1, (_l, _i, o) => withPiano(S({ rub: [0, 0] }, o))],
   [8, (l, _i, o) => withFx(withPiano(S({ eyes: "happy", blush: true, mouth: "smile" }, o)), fx => sparkles(fx, l, SX + 22, SY + 2))],
-  [3, neutral],
-  [1, neutral],
+  [3, resting(f => withPiano(f))],
+  [1, resting(f => withPiano(f))],
 ], [PIANO_INTRO, PIANO_INTRO + PIANO]);
 
 // ---------- Basketball: dribbles, jumps and shoots, swish, and the ball bounces home ----------
-const BB = 72;
+const RIM_ROLL = 8;
+const BB = 72 + RIM_ROLL;
 const BB_INTRO = 4;
 const BB_X = 25;              // the ball under the dribbling paw, which stays at her chest
 const BB_GROUND = FLOOR - 5;
@@ -836,6 +973,12 @@ const shooting = (l: number, o: PetOutfit | null): PixelFrame => {
     const at: [number, number] = [x0 + (hoopX - x0) * u, y0 + (y1 - y0) * u - 48 * u * (1 - u)];
     return court(S({ eyes: "up", mouth: "o" }, o, { y: l < 44 ? SY - [2, 1][l - 42] : SY }), at, l >> 1);
   }
+  if (l < 52 + RIM_ROLL) {
+    // Round the rim it goes. Will it drop?
+    const k = l - 52;
+    return court(S({ eyes: "up", mouth: "o" }, o), [hoopX + [2, 1, -1, -2, -1, 1, 1, 0][k], RIM_Y - 5 + [0, -1, -1, 0, 1, 1, 0, 0][k]], k);
+  }
+  l -= RIM_ROLL;
   if (l < 56) {
     const t = l - 52;
     return withFx(court(S({ eyes: "happy", mouth: "yay", blush: true }, o), [hoopX, RIM_Y - 5 + t * 3], 0, t % 2 === 0), fx => starBurst(fx, t + 1, hoopX + 2, RIM_Y));
@@ -854,8 +997,9 @@ const shooting = (l: number, o: PetOutfit | null): PixelFrame => {
   const y = BB_GROUND - [3, 5, 6, 5, 3, 0, 1, 2, 3, 4][t] + (t === 9 ? hy : 0);
   return court(S({ rub: [0,t === 9 ? 1 : 0], eyes: "down", mouth: "smile" }, o), [x, y], t >> 1);
 };
+const ballDown: Seg = resting(f => court(f, [BB_X + castShift("hold")[0], BB_GROUND]));
 const Basketball = build([
-  [1, neutral],
+  [1, ballDown],
   [3, (l, _i, o) => {
     const [hx, hy] = castShift("hold");
     return court(S({ rub: [0,1], eyes: "down" }, o), [BB_X + hx, BB_GROUND - 1 - l + hy]);
@@ -868,8 +1012,8 @@ const Basketball = build([
     return court(S({ rub: [0,1 + l], eyes: "down" }, o), [BB_X + hx, BB_GROUND - 3 + l + hy]);
   }],
   [8, (l, _i, o) => withFx(court(S({ eyes: "happy", mouth: "smile", blush: true }, o), [BB_X, BB_GROUND]), fx => sparkles(fx, l, SX + 22, SY + 2))],
-  [3, neutral],
-  [1, neutral],
+  [3, ballDown],
+  [1, ballDown],
 ], [BB_INTRO, BB_INTRO + BB]);
 
 export const PIXEL_CLIPS: Record<ClipName, PixelClip> = {

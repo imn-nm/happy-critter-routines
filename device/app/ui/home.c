@@ -68,9 +68,9 @@ static struct {
     uint16_t steps_ticked;
     lime_card_t card;
     bubble_t bubble;
-    uint8_t worm_eaten;
+    uint16_t worm_frac;
     float worm_phase;
-    lv_obj_t *worm_ring, *worm_icon;
+    lv_obj_t *worm_clip, *worm_ring, *worm_icon;
     char worm_icon_name[20];
     lv_timer_t *worm_timer;
     bool worm_on, dark, cue_on, stars_on;   /* the endless animations, run only while they show */
@@ -106,26 +106,40 @@ static void on_hill(hill_tap_t tap)
     }
 }
 
-/* The worm row (Figma "Free time eaten", 1523:15161). Older: the worm (23 x 10 cells of 5.04 px), six
- * dots of free time (mint, dark once eaten, from the left) and an empty mint ring at the end, a 284 x
- * 60 row at (91, 222). Younger: a bigger worm (6.52 px cells), two big dots of play time left (chip,
- * gone once eaten) and the play it is eating towards in an amber circle, a 378 x 78 row at (44, 199).
- * It crawls in place: its humps ripple from tail to head and the head bobs as it munches; the dot in
- * front of it shrinks with each bite. */
+/* The worm row: a timer bar. The bar is the time being lost (free time, or the next nice-to-have
+ * task), cut into chunks, with what is being eaten in an amber circle at the end. The worm starts as
+ * just a head at the start of the bar; its tail stays there, and as time is lost the head moves along
+ * at one steady pace and the body grows behind it. So the worm's length is the time used and what is
+ * ahead of its head is the time left. Nothing is drawn behind it: what it ate is gone. A smooth wave
+ * runs along the body; the head stays level. Older: 5.04 px cells, six chunks, a 284 x 66 row at
+ * (91, 219). Younger: 6.52 px cells, two big chunks, a 378 x 86 row at (44, 195). */
 #define WORM_COLS 23
-#define WORM_PERIOD_MS 1400
+#define WORM_HEAD_COL 15      /* the head is the drawing's last 8 columns */
+#define WORM_HEAD_W 8
+#define WORM_PERIOD_MS 1300
+#define WORM_WAVE_UP 1.2f     /* how far the body rises and dips, in cells */
+#define WORM_WAVE_LEN 15.0f   /* cells from one crest to the next */
+#define WORM_BAND 0xF2787B    /* the darker band between segments */
 typedef struct {
     float cell;                 /* a cell of the worm */
-    int16_t worm_y;             /* its top in the row */
-    int8_t ndots;
-    float dot_d, dot_x0, dot_step;   /* the dots: size, the first one's middle, apart */
-    int16_t ring_d, ring_x;     /* the ring (older) or the activity circle (younger) */
+    int8_t nchunks;
+    int16_t bar_x0, bar_x1;     /* the bar: where the mouth starts, and where the chunks end */
+    int16_t chunk_h;
+    int16_t ring_d, ring_x;     /* the amber circle at the end */
+    int16_t icon_px;
     int16_t row_x, row_y, row_w, row_h;
-    bool young;
 } worm_geo_t;
-static const worm_geo_t WORM_OLD = { 5.04f, 0, 6, 9, 128, 17.4f, 58, 226, 91, 222, 284, 60, false };
-static const worm_geo_t WORM_YOUNG = { 6.52f, 6, 2, 42, 193, 64, 78, 300, 44, 199, 378, 78, true };
+static const worm_geo_t WORM_OLD = { 5.04f, 6, 42, 220, 30, 58, 226, 34, 91, 219, 284, 66 };
+static const worm_geo_t WORM_YOUNG = { 6.52f, 2, 54, 294, 40, 78, 300, 54, 44, 195, 378, 86 };
 static const worm_geo_t *worm_geo = &WORM_OLD;
+
+/* Where the mouth is along the row: one steady pace from the start of the bar to the far side of
+ * the circle. */
+static float worm_mouth(void)
+{
+    const worm_geo_t *g = worm_geo;
+    return g->bar_x0 + (g->ring_x + g->ring_d - g->bar_x0) * (h.worm_frac / 1000.0f);
+}
 
 static void worm_draw(lv_event_t *e)
 {
@@ -137,33 +151,75 @@ static void worm_draw(lv_event_t *e)
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
     const float ph = h.worm_phase * 6.2831853f, cell = g->cell;
-    const float wx = (float)c.x1, wy = c.y1 + (float)g->worm_y;
-    d.bg_color = COL(C_LATE);
-    for (int i = 0; i < WORM_COLS; i++) {
-        /* the body (columns 0..14) ripples in a wave from the tail; the head bobs */
-        float dy = (i < 15 ? -2.6f * fmaxf(0.0f, sinf(ph - i * 0.42f)) : 1.4f * sinf(ph * 2.0f)) * cell / 3.8f;
-        for (int j = 0; j < 10; j++) {
-            if (WORM[j][i] != '#') continue;
-            float x0 = wx + i * cell, y0 = wy + j * cell + dy;
-            lv_area_t a = { (int32_t)x0, (int32_t)y0, (int32_t)(x0 + cell) - 1, (int32_t)(y0 + cell) - 1 };
+    const float mid = g->row_h / 2.0f;
+    const float wx = (float)c.x1, wy = c.y1 + mid - 6.5f * cell;   /* the body's middle on the row's */
+    const float mouth = worm_mouth();
+    const bool eating = h.worm_frac > 0 && h.worm_frac < 1000;
+
+    /* what is left: the chunks ahead of the mouth (the circle is clipped the same way, in worm_place) */
+    const lv_area_t clip = layer->_clip_area;
+    int32_t mx = (int32_t)lroundf(wx + mouth);
+    if (mx <= clip.x2) {
+        if (mx > layer->_clip_area.x1) layer->_clip_area.x1 = mx;
+        d.bg_color = COL(C_DONE);
+        d.radius = (int32_t)(1.5f * cell);
+        const float w = (float)(g->bar_x1 - g->bar_x0) / g->nchunks, gap = 0.35f * cell;
+        for (int k = 0; k < g->nchunks; k++) {
+            lv_area_t a = { (int32_t)lroundf(wx + g->bar_x0 + k * w + gap), (int32_t)lroundf(c.y1 + mid - g->chunk_h / 2.0f),
+                            (int32_t)lroundf(wx + g->bar_x0 + (k + 1) * w - gap) - 1, (int32_t)lroundf(c.y1 + mid + g->chunk_h / 2.0f) - 1 };
             if (ui_in_strip(layer, a.x1, a.y1, a.x2, a.y2)) lv_draw_rect(layer, &d, &a);
         }
+        layer->_clip_area = clip;
     }
-    /* the dots: the eaten ones dark (older) or gone (younger); the next one shrinks bite by bite */
-    d.radius = LV_RADIUS_CIRCLE;
-    int eaten = (h.worm_eaten * g->ndots + 4) / 5;
-    for (int k = 0; k < g->ndots; k++) {
-        float cx = g->dot_x0 + k * g->dot_step, r = g->dot_d / 2;
-        if (k < eaten && g->young) continue;
-        if (k == eaten) r *= 0.75f + 0.25f * (0.5f + 0.5f * cosf(ph * 2.0f));
-        d.bg_color = COL(k < eaten || g->young ? C_CHIP : C_DONE);
-        lv_area_t a = { (int32_t)lroundf(c.x1 + cx - r), (int32_t)lroundf(c.y1 + g->row_h / 2.0f - r),
-                        (int32_t)lroundf(c.x1 + cx + r) - 1, (int32_t)lroundf(c.y1 + g->row_h / 2.0f + r) - 1 };
+    d.radius = 0;
+
+    /* crumbs off the bite: little square cells */
+    if (eating) {
+        d.bg_color = COL(mouth < g->bar_x1 ? C_DONE : C_STAR);
+        for (int i = 0; i < 3; i++) {
+            float t = h.worm_phase + i / 3.0f;
+            t -= (float)(int)t;
+            float x0 = wx + mouth + cell * (0.5f - 4.0f * t - 0.7f * i);
+            float y0 = c.y1 + mid - cell * (2.5f + (2.4f + 0.5f * i) * sinf(3.1415927f * t));
+            lv_area_t a = { (int32_t)x0, (int32_t)y0, (int32_t)(x0 + cell) - 1, (int32_t)(y0 + cell) - 1 };
+            d.bg_opa = (lv_opa_t)(255 * (1.0f - t));
+            if (ui_in_strip(layer, a.x1, a.y1, a.x2, a.y2)) lv_draw_rect(layer, &d, &a);
+        }
+        d.bg_opa = LV_OPA_COVER;
+    }
+
+    /* the body: an even band from the fixed tail to the head, a column at a time, riding the wave.
+     * Columns are whole pixels across so they meet cleanly; the wave eases out to nothing where the
+     * body meets the head. */
+    const float tail = g->bar_x0 - WORM_HEAD_W * cell, head = mouth - WORM_HEAD_W * cell;
+    const int cols = (int)ceilf((head - tail) / cell - 0.001f);
+    for (int n = 0; n < cols; n++) {
+        float top = n == 0 ? 5.5f : n == 1 ? 5.0f : 4.5f, bottom = n == 0 ? 7.5f : n == 1 ? 8.0f : 8.5f;
+        float x0 = tail + n * cell, x1 = fminf(x0 + cell, head);
+        float ease = fminf(1.0f, (head - x0) / (5.0f * cell));
+        float dy = eating ? -WORM_WAVE_UP * cell * sinf(ph - n * (6.2831853f / WORM_WAVE_LEN)) * ease : 0.0f;
+        lv_area_t a = { (int32_t)(wx + x0), (int32_t)lroundf(wy + top * cell + dy),
+                        (int32_t)(wx + x1) - 1, (int32_t)lroundf(wy + bottom * cell + dy) - 1 };
+        if (a.x2 < a.x1) continue;
+        d.bg_color = n > 1 && n % 5 == 3 ? lv_color_hex(WORM_BAND) : COL(C_LATE);
         if (ui_in_strip(layer, a.x1, a.y1, a.x2, a.y2)) lv_draw_rect(layer, &d, &a);
+    }
+    /* the head, cell for cell, level: it is the bar's leading edge */
+    d.bg_color = COL(C_LATE);
+    for (int i = WORM_HEAD_COL; i < WORM_COLS; i++) {
+        float x0 = wx + head + (i - WORM_HEAD_COL) * cell;
+        for (int j = 0; j < 10;) {
+            if (WORM[j][i] != '#') { j++; continue; }
+            int n = 1;
+            while (j + n < 10 && WORM[j + n][i] == '#') n++;
+            lv_area_t a = { (int32_t)x0, (int32_t)(wy + j * cell), (int32_t)(x0 + cell) - 1, (int32_t)(wy + (j + n) * cell) - 1 };
+            if (ui_in_strip(layer, a.x1, a.y1, a.x2, a.y2)) lv_draw_rect(layer, &d, &a);
+            j += n;
+        }
     }
 }
 
-/* Every 40 ms while the worm shows: the crawl. */
+/* Every 40 ms while the worm shows: the wave along its body. */
 static void worm_tick(lv_timer_t *t)
 {
     (void)t;
@@ -173,20 +229,29 @@ static void worm_tick(lv_timer_t *t)
     lv_obj_invalidate(h.worm);
 }
 
-/* The row and the sentence where the age's Figma has them: older, the row at y 222 and the sentence
- * (Poppins Medium 24) low at y 368; younger, the row at 199 and "Playtime is going away" (Montserrat
- * Bold 32) at 341. */
+/* The circle at the end shows only ahead of the mouth: it sits in a box that starts there. */
+static void worm_place(void)
+{
+    const worm_geo_t *g = worm_geo;
+    int32_t x = (int32_t)lroundf(worm_mouth());
+    if (x < g->ring_x) x = g->ring_x;
+    ui_show(h.worm_clip, x < g->row_w);
+    lv_obj_set_pos(h.worm_clip, x, 0);
+    lv_obj_set_size(h.worm_clip, g->row_w - x, g->row_h);
+    lv_obj_set_pos(h.worm_ring, g->ring_x - x, (g->row_h - g->ring_d) / 2);
+}
+
+/* The row and the sentence where the age's Figma has them: older, the sentence (Poppins Medium 24)
+ * low at y 368; younger, "Playtime is going away" (Montserrat Bold 32) at 341. */
 static void worm_layout(bool young)
 {
     const worm_geo_t *g = worm_geo = young ? &WORM_YOUNG : &WORM_OLD;
     lv_obj_set_pos(h.worm, g->row_x, g->row_y);
     lv_obj_set_size(h.worm, g->row_w, g->row_h);
     lv_obj_set_size(h.worm_ring, g->ring_d, g->ring_d);
-    lv_obj_set_pos(h.worm_ring, g->ring_x, (g->row_h - g->ring_d) / 2 + (young ? 0 : 1));
-    if (young) ui_style_card(h.worm_ring, C_STAR, LV_RADIUS_CIRCLE, 0, 0);
-    else lv_obj_set_style_bg_opa(h.worm_ring, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(h.worm_ring, young ? 0 : 2, 0);
-    ui_show(h.worm_icon, young);
+    ui_icon_px(h.worm_icon, h.worm_icon_name, g->icon_px);
+    lv_obj_center(h.worm_icon);
+    worm_place();
     const lv_font_t *f = young ? &font_mon700_32 : &font_pop500_24;
     lv_obj_set_style_text_font(h.overdue_text, f, 0);
     lv_obj_set_style_text_line_space(h.overdue_text, young ? 0 : -2, 0);   /* Figma: 40 and 30 px lines */
@@ -407,14 +472,11 @@ void home_create(lv_obj_t *page, home_cb_t cb)
     lv_label_set_long_mode(h.overdue_text, LV_LABEL_LONG_WRAP);
     h.worm = ui_box(h.overdue);
     lv_obj_add_event_cb(h.worm, worm_draw, LV_EVENT_DRAW_MAIN, NULL);
-    /* at the end: the empty mint ring (older), or the amber circle with what it's eating (younger) */
-    h.worm_ring = ui_box(h.worm);
-    lv_obj_set_style_radius(h.worm_ring, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_color(h.worm_ring, COL(C_DONE), 0);
-    lv_obj_set_style_border_opa(h.worm_ring, LV_OPA_COVER, 0);
+    /* at the end: what it's eating, in an amber circle, cut off at the worm's mouth */
+    h.worm_clip = ui_box(h.worm);
+    h.worm_ring = ui_box(h.worm_clip);
+    ui_style_card(h.worm_ring, C_STAR, LV_RADIUS_CIRCLE, 0, 0);
     h.worm_icon = ui_icon(h.worm_ring, "kite", 54, C_ON_COLOR);
-    ui_icon_px(h.worm_icon, "kite", 54);
-    lv_obj_center(h.worm_icon);
     snprintf(h.worm_icon_name, sizeof h.worm_icon_name, "kite");
     worm_layout(false);
     h.worm_timer = lv_timer_create(worm_tick, 40, NULL);
@@ -711,14 +773,10 @@ void home_render(const home_view_t *v)
     worm_run();
     if (v->mid == MID_OVERDUE) {
         ui_set_text(h.overdue_text, v->overdue_text);
-        worm_layout(v->picture);
         const char *icon = v->worm_icon[0] ? v->worm_icon : "kite";
-        if (strcmp(icon, h.worm_icon_name)) {
-            snprintf(h.worm_icon_name, sizeof h.worm_icon_name, "%s", icon);
-            ui_icon_px(h.worm_icon, icon, 54);
-            lv_obj_center(h.worm_icon);
-        }
-        if (h.worm_eaten != v->worm_eaten) { h.worm_eaten = v->worm_eaten; lv_obj_invalidate(h.worm); }
+        snprintf(h.worm_icon_name, sizeof h.worm_icon_name, "%s", icon);
+        if (h.worm_frac != v->worm_frac) { h.worm_frac = v->worm_frac; lv_obj_invalidate(h.worm); }
+        worm_layout(v->picture);
         (void)showing;
     }
     ui_show(h.tap_stars, pet_on && v->tap_ring);
@@ -825,34 +883,45 @@ void home_parallax(float t)
     for (size_t i = 0; i < sizeof fronts / sizeof *fronts; i++) if (lv_obj_get_style_translate_x(fronts[i], 0) != front) lv_obj_set_style_translate_x(fronts[i], front, 0);
 }
 
-/* A little joy on the day's wins. Done: the burst, "Done!" springs in, Biscuit's hops throw sparks.
- * The whole day or an event ready: bigger, with the halo rings. Hello (I'm up, welcome home): a
- * hop and twinkles. */
+/* A little joy on the day's wins, in lights (glow.c). Done: a flash, two rings of lights opening,
+ * confetti lights with tails, sparkles; "Done!" springs in, Biscuit's hops throw sparks. The whole
+ * day or an event ready: bigger, with fireworks, a drift of lights and the halo rings. Hello (I'm
+ * up, welcome home): a hop and sparkles. */
 void home_celebrate(home_fx_t kind)
 {
     if (!h.page) return;
     static const uint32_t HALO[3] = { C_ACTION, C_CARROT, C_SYSTEM };
     static const lv_opa_t FULL[3] = { LV_OPA_COVER, LV_OPA_COVER, LV_OPA_COVER };
-    fx_burst_cfg_t cfg = { .burst_at = 0, .flash_r = 200, .waves = 2, .rays = false };
+    fx_burst_cfg_t cfg = { .burst_at = 0, .flash_r = 200, .waves = 0, .rays = false };
     switch (kind) {
     case HOME_FX_DONE:
         fx_burst_create(h.page, CENTER, CENTER, &cfg);
-        fx_confetti(h.page, CENTER, CENTER, 60, FX_PARTY, 6, 240);
+        fx_glow_ring(h.page, CENTER, CENTER, 90, 230, 0, 700, 0);
+        fx_glow_ring(h.page, CENTER, CENTER, 90, 190, C_BUTTER, 700, 160);
+        fx_glow_shoot(h.page, CENTER, CENTER, 32, 420, 0, 0);
+        fx_glow_sparkles(h.page, CENTER, CENTER, 190, 7, C_BUTTER, 1500);
         fx_jolt(h.page, 5, 800, 0);
         fx_spring(h.hdr.pill.root, 80);
         break;
     case HOME_FX_BIG:
         cfg.flash_r = 290;
-        cfg.waves = 3;
         cfg.rays = true;
         fx_burst_create(h.page, CENTER, CENTER, &cfg);
-        fx_confetti(h.page, CENTER, CENTER, 110, FX_PARTY, 6, 300);
+        fx_glow_ring(h.page, CENTER, CENTER, 90, 230, 0, 700, 0);
+        fx_glow_ring(h.page, CENTER, CENTER, 90, 230, C_BUTTER, 800, 140);
+        fx_glow_ring(h.page, CENTER, CENTER, 90, 230, 0, 900, 300);
+        fx_glow_shoot(h.page, CENTER, CENTER, 44, 480, 0, 0);
+        fx_glow_firework(h.page, 130, 150, 0, 700);
+        fx_glow_firework(h.page, 330, 130, 0, 1100);
+        fx_glow_firework(h.page, 233, 110, C_BUTTER, 1500);
+        fx_glow_rain(h.page, 0, 1800, 1900);
+        fx_glow_sparkles(h.page, CENTER, CENTER, 200, 10, C_BUTTER, 3200);
         fx_jolt(h.page, 6, 900, 0);
         fx_halo(h.page, HALO, FULL, 160, 3000);
         fx_spring(h.hdr.pill.root, 80);
         break;
     default:
-        fx_twinkle(h.page, CENTER, CENTER, 150, 6, 0, 2600);
+        fx_glow_sparkles(h.page, CENTER, CENTER, 190, 9, 0, 2400);
         pet_react(h.pet, PET_CLIP_CELEBRATE);
         break;
     }

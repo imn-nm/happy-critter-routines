@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import SpritePet from "@/components/pets/SpritePet";
 import MotionPet from "@/components/pets/motion/MotionPet";
 import WormBar from "@/components/pets/motion/WormBar";
@@ -7,7 +7,9 @@ import { MOTION_CLIPS } from "@/components/pets/motion";
 import { type ClipName } from "@/components/pets/spriteClips";
 import { ACCESSORIES, ACCESSORY_IDS, SLOTS, normalizeOutfit, type AccessorySlot, type PetOutfit } from "@/components/pets/pixel/accessories";
 import { FRIENDS, RABBIT_COLOURS, type FriendId } from "@/components/pets/pixel/characters";
-import type { Look } from "@/components/pets/pixel/cast";
+import { withLook, type Look } from "@/components/pets/pixel/cast";
+import { paint } from "@/components/pets/pixel/render";
+import { CLIPS } from "@/components/pets/spriteClips";
 
 const NAMES = (Object.keys(MOTION_CLIPS) as ClipName[]).filter(n => n !== "Outside");
 const LABEL: Partial<Record<ClipName, string>> = {
@@ -17,6 +19,19 @@ const LABEL: Partial<Record<ClipName, string>> = {
 const label = (n: ClipName) => LABEL[n] ?? n;
 // The round screen: a square of the stage centred on the rabbit.
 const ROUND = { x: -1.5, y: -14, w: 80, h: 80 };
+
+/** One frame of a pixel clip, held still: for checking the animations the device plays. */
+const PixelStill = ({ clip, frame, look, k = 3 }: { clip: ClipName; frame: number; look: Look; k?: number }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (!ref.current) return;
+    const fr = withLook(look, () => CLIPS[clip].frame(frame, null));
+    const layers = [{ p: fr.r, x: fr.x, y: fr.y }];
+    if (fr.fx) layers.push({ p: fr.fx, x: 0, y: 0 });
+    paint(ref.current, layers, { x: 0, y: -8, w: 77, h: 64 });
+  }, [clip, frame, look]);
+  return <canvas ref={ref} width={77 * k} height={64 * k} style={{ imageRendering: "pixelated", display: "block" }} />;
+};
 
 /**
  * Bench for the redrawn rabbit: the same character, moved smoothly, beside the
@@ -36,6 +51,19 @@ const PetMotionPreview = () => {
   const wear = (slot: AccessorySlot, id: string) => setOutfit(o => normalizeOutfit({ ...(o ?? {}), [slot]: id || null }));
 
   // ?sheet=Wave lays one clip out as stills, for checking poses frame by frame.
+  // ?pixel=Soccer&from=0&to=40&step=2 lays a pixel clip's frames out as stills.
+  const pixel = params.get("pixel") as ClipName | null;
+  if (pixel && CLIPS[pixel]) {
+    const from = Number(params.get("from") ?? 0), to = Number(params.get("to") ?? CLIPS[pixel].frameCount - 1), step = Number(params.get("step") ?? 1);
+    const frames: number[] = [];
+    for (let f = from; f <= to; f += step) frames.push(f);
+    return (
+      <div className="flex min-h-dvh flex-wrap content-start gap-1 bg-[#050713] p-2 text-[10px] text-[#9A9DAB]">
+        {frames.map(f => <div key={f} className="rounded bg-[#0E1221]"><PixelStill clip={pixel} frame={f} look={look} k={Number(params.get("k") ?? 2)} /><div className="px-1">{f}</div></div>)}
+      </div>
+    );
+  }
+
   // ?bath=1 shows the bath game part way through each step.
   if (params.get("bath")) {
     return (

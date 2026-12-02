@@ -292,6 +292,8 @@ export interface SideOpts {
   perk?: boolean;
   /** Head (rows 0-25) nods up (-1) or down (1). */
   headDy?: number;
+  /** A look at the child: the eyes move a cell their way and the head comes 2 cells with them. */
+  toYou?: boolean;
   /** Face right instead of left. */
   mirror?: boolean;
   foam?: number;
@@ -339,6 +341,13 @@ export function side(o: SideOpts = {}) {
     p.each((x, y, c) => { if (y > 25) q.set(x, y, c); });
     if (o.headDy < 0) for (let x = 0; x < SIDE_W; x++) { const c = SIDE.get(x, 26); if (c) q.set(x, 25, c); }
     p.each((x, y, c) => { if (y <= 25) q.set(x, y + o.headDy!, c); });
+    p = q;
+  }
+  if (o.toYou) {
+    // Eyes first, in the head's own cells, then the whole head slides across.
+    for (const c of [2, 11]) for (let y = 16; y < 20; y++) for (let x = c; x < c + 5; x++) p.set(x, y, x === c ? "W" : "K");
+    const q = new Pix();
+    p.each((x, y, c) => q.set(y <= 25 ? x + 2 : x, y, c));
     p = q;
   }
   if (o.foam) for (let i = 0; i < o.foam; i++) for (const [x, y, c] of FOAM[i]) p.set(x, y, c);
@@ -589,6 +598,11 @@ const PICTURE_STROKES: [number, number, string][] = [
   [10, 10, "g"], [10, 9, "g"], [10, 8, "g"], [10, 5, "P"], [9, 6, "P"], [11, 6, "P"], [10, 7, "P"], [10, 6, "Y"],
 ];
 export const PICTURE_CELLS = PICTURE_STROKES.length;
+/** Where the `n`th stroke lands on the stage, for an easel at `x` standing on `floor`. */
+export const strokeCell = (x: number, floor: number, n: number): [number, number] => {
+  const [px, py] = PICTURE_STROKES[Math.max(0, Math.min(PICTURE_CELLS - 1, n))];
+  return [x + 2 + px, floor - 24 + 2 + py];
+};
 /** The colour of the `n`th stroke, so the crayon matches what it's drawing. */
 export const strokeColour = (n: number) => PICTURE_STROKES[Math.max(0, Math.min(PICTURE_CELLS - 1, n))][2];
 
@@ -623,7 +637,7 @@ export function easel(fx: Pix, x: number, floor: number, drawn: number, turning 
 }
 
 // A soap bubble growing as it rises: a dot, then rings, then a big one with a shine.
-const BUBBLE = [
+export const BUBBLE = [
   ["f"],
   ["ff", "ff"],
   [".f.", "f.f", ".f."],

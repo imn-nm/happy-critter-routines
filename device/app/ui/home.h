@@ -58,7 +58,7 @@ typedef struct {
     ring_style_t ring;          /* (old) */
     home_mid_t mid;
     char overdue_text[72];
-    uint8_t worm_eaten;         /* of 5 free-time dots */
+    uint16_t worm_frac;         /* how much of that time is eaten, 0..1000: the worm is this long */
     char worm_icon[20];         /* what it's eating, in the ring at the end: "kite" (free time) or the task's icon */
     /* Biscuit */
     pet_mood_t mood;

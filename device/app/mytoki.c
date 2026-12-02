@@ -51,7 +51,9 @@
 #define IDLE_HOME_MS 45000
 #define ALARM_LOOP_MS 2000         /* the alarm's phrase again every 2 s while it rings (user, 2026-10-22: a loop, not a chirp every half minute)... */
 #define ALARM_SOFT_MS 20000        /* ...quiet for the first 20 s, a little louder for the next 20, then full... */
-#define ALARM_LOOP_FOR_MS (15 * 60 * 1000)   /* ...for a quarter of an hour (it stays on screen until the button) */
+#define ALARM_LOOP_FOR_MS (15 * 60 * 1000)   /* ...for a quarter of an hour */
+#define ALARM_EXPIRES_S (30 * 60)  /* half an hour after wake-up the alarm is over, button or not (user, 2026-11-18): by the
+                                    * clock, so a MyToki that was flat or off in the morning doesn't ring when it comes back */
 #define PING_FOR_MS 30000          /* "Ring MyToki now" rings for half a minute at most */
 #define SNOOZE_S (5 * 60)
 #define MAX_SNOOZES 2
@@ -109,6 +111,9 @@ static struct {
     lv_obj_t *carousel, *pg_rewards, *pg_home, *pg_chores;
     int swipe_from;            /* the page a sideways swipe started on */
     bool swipe_pending;        /* ...and it is about to turn the carousel */
+    bool turning;              /* the carousel is moving under a finger or to its page: the pet holds still */
+    bool gliding;              /* ...on a turn of our own (go_page), which lands in carousel_landed */
+    bool pet_rest;             /* the pet is out of sight on Home (a list, a game, something over it) */
     int page;
     bool night_lock, rewards_only, fresh;
     char progress_date[11];
@@ -622,7 +627,7 @@ static void carousel_depth(lv_event_t *e)
 /* The turn itself: our own animation (LVGL's snap is replaced), quick off the mark and soft to
  * land, its length by how far there is still to go. SCROLL_END is sent as it lands, as LVGL would. */
 static void carousel_x(void *obj, int32_t v) { lv_obj_scroll_to_x(obj, v, LV_ANIM_OFF); }
-static void carousel_landed(lv_anim_t *a) { lv_obj_send_event(a->var, LV_EVENT_SCROLL_END, NULL); }
+static void carousel_landed(lv_anim_t *a) { app.gliding = false; lv_obj_send_event(a->var, LV_EVENT_SCROLL_END, NULL); }
 
 static void go_page(int page, bool anim)
 {
@@ -633,11 +638,14 @@ static void go_page(int page, bool anim)
     lv_obj_update_layout(app.carousel);
     lv_anim_delete(app.carousel, NULL);   /* LVGL's own throw or snap, or an earlier turn */
     int32_t from = lv_obj_get_scroll_x(app.carousel), to = slot * SCREEN_W;
+    app.gliding = false;
     if (!anim || from == to) {
         lv_obj_scroll_to_x(app.carousel, to, LV_ANIM_OFF);
         app.page = page;
+        app.turning = false;
         return;
     }
+    app.gliding = true;
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, app.carousel);
@@ -655,6 +663,16 @@ void mytoki_open_rewards(int unused)
     go_page(0, true);
 }
 
+/* Turning the carousel redraws the whole screen every frame, which is all the screen's link can
+ * carry. The pet holds its frame for that half second, so every frame goes to the swipe. */
+static void on_scrolling(lv_event_t *e)
+{
+    (void)e;
+    if (app.turning) return;
+    app.turning = true;
+    pet_set_paused(home_pet(), true);
+}
+
 static void on_scroll_end(lv_event_t *e)
 {
     (void)e;
@@ -665,6 +683,11 @@ static void on_scroll_end(lv_event_t *e)
     int idx = (int)((x + SCREEN_W / 2) / SCREEN_W);
     bool has_rewards = !lv_obj_has_flag(app.pg_rewards, LV_OBJ_FLAG_HIDDEN);
     app.page = has_rewards ? idx : idx + 1;
+    /* landed: the pet carries on from the frame it held, if Home is the page in view. (A turn of
+     * our own moves the carousel a step at a time, and LVGL ends the scroll after every step: it
+     * has landed only once the turn is over.) */
+    app.turning = app.gliding;
+    pet_set_paused(home_pet(), app.turning || app.page != 1 || app.pet_rest);
 }
 
 static bool can_lift_schedule(void);
@@ -962,8 +985,15 @@ static state_t derive(void)
     }
     if (app.plan->rest_day) return ST_REST;
     if (n->day_over) return ST_DAY_OVER;
-    /* the morning alarm: from wake-up until the button says I'm up (only the button ends it: user,
-     * 2026-10-21) */
+    /* the morning alarm: from wake-up until the button says I'm up, or half an hour has gone by.
+     * Nobody pressed it by then (asleep through it, or MyToki was flat): the morning is taken as
+     * started, with no "You're up!", and the day shows as it is. */
+    if (app.plan->child.alarm && n->has_timed && !n->before_wake && !app.alarm_ack && !app.imup_until
+        && app.now_s >= (int32_t)n->wake * 60 + ALARM_EXPIRES_S) {
+        app.alarm_ack = true;
+        app.snooze_until = 0;
+        save_progress();
+    }
     if (app.plan->child.alarm && n->has_timed && !n->before_wake && !app.alarm_ack) {
         app.focus = n->current;
         if (app.imup_until && (int32_t)(now_ms() - app.imup_until) < 0) return ST_IM_UP;
@@ -1198,6 +1228,14 @@ static void timed(home_view_t *v, int mins_left, int32_t rem, int32_t total, pil
     }
 }
 
+/* How much of the time the worm is eating is gone, 0..1000: its length along the bar. */
+static uint16_t eaten_frac(const reserve_t *r)
+{
+    if (r->reserve_total <= 0) return 1000;
+    int32_t left = r->reserve_remaining < 0 ? 0 : r->reserve_remaining > r->reserve_total ? r->reserve_total : r->reserve_remaining;
+    return (uint16_t)(1000 - (int64_t)left * 1000 / r->reserve_total);
+}
+
 /* The running-late screen (Figma Task · Running late): no room, the coral timer breathing. */
 static void late(home_view_t *v)
 {
@@ -1265,15 +1303,15 @@ static void build_view(home_view_t *v)
             const reserve_t *r = &n->reserve;
             if (r->free_reserve) {
                 snprintf(v->overdue_text, sizeof v->overdue_text, "%s is eating up your free time", name);
-                v->worm_eaten = (uint8_t)(5 - (r->reserve_remaining * 5 + r->reserve_total - 1) / (r->reserve_total ? r->reserve_total : 1));
+                v->worm_frac = eaten_frac(r);
                 snprintf(v->worm_icon, sizeof v->worm_icon, "kite");
             } else if (r->reserve_task >= 0) {
                 snprintf(v->overdue_text, sizeof v->overdue_text, "%s is taking time from %s", name, p->tasks[r->reserve_task].title);
-                v->worm_eaten = 5;
+                v->worm_frac = eaten_frac(r);
                 snprintf(v->worm_icon, sizeof v->worm_icon, "%s", p->tasks[r->reserve_task].icon[0] ? p->tasks[r->reserve_task].icon : "clock");
             } else {
                 snprintf(v->overdue_text, sizeof v->overdue_text, "%s is taking a little longer today", name);
-                v->worm_eaten = 5;
+                v->worm_frac = 1000;
             }
         } else {
             int left = logic_minutes_left(n, p, app.focus, app.now_s);
@@ -1364,13 +1402,13 @@ static void build_view(home_view_t *v)
             late(v);
             v->late_chip = false;
             snprintf(v->overdue_text, sizeof v->overdue_text, "Waiting is eating up your free time");
-            v->worm_eaten = (uint8_t)(5 - (r->reserve_remaining * 5 + r->reserve_total - 1) / (r->reserve_total ? r->reserve_total : 1));
+            v->worm_frac = eaten_frac(r);
             snprintf(v->worm_icon, sizeof v->worm_icon, "kite");
         } else if (!r->free_reserve && r->reserve_task >= 0) {
             late(v);
             v->late_chip = false;
             snprintf(v->overdue_text, sizeof v->overdue_text, "Waiting is taking time from %s", p->tasks[r->reserve_task].title);
-            v->worm_eaten = 5;
+            v->worm_frac = eaten_frac(r);
             snprintf(v->worm_icon, sizeof v->worm_icon, "%s", p->tasks[r->reserve_task].icon[0] ? p->tasks[r->reserve_task].icon : "clock");
         }
         button_note(v, "timer", "Press to start");
@@ -1898,9 +1936,16 @@ static void tick(lv_timer_t *timer)
 
     home_view_t v;
     build_view(&v);
+    /* the side buttons and the page dots show only when they work: with the pages locked (asleep, the
+     * alarm, "You're up!", school) there is nowhere to go, so they are gone, not greyed or dead */
+    if (app.night_lock) v.sides = v.dots = false;
     home_render(&v);
     if (app.fresh) { pet_skip_intro(home_pet()); app.fresh = false; }
-    pet_set_paused(home_pet(), app.page != 1 || v.mid != MID_PET || play_is_open() || overlay_covering());
+    app.pet_rest = v.mid != MID_PET || play_is_open() || overlay_covering();
+    /* a turn that was cut short never lands: don't leave the pet held */
+    if (app.gliding && !lv_anim_get(app.carousel, carousel_x)) app.gliding = app.turning = false;
+    if (app.turning && !app.gliding && !lv_obj_is_scrolling(app.carousel)) app.turning = false;
+    pet_set_paused(home_pet(), app.turning || app.page != 1 || app.pet_rest);
     chores_page_visible(app.page == 2);
     rewards_page_render(app.plan, available_stars(), app.plan->child.picture);
     chores_page_render(app.plan, app.now_s / 60, app.plan->child.picture);
@@ -2009,6 +2054,7 @@ void mytoki_start(void)
     lv_obj_set_flex_flow(app.carousel, LV_FLEX_FLOW_ROW);
     lv_obj_add_event_cb(app.carousel, on_scroll_end, LV_EVENT_SCROLL_END, NULL);
     lv_obj_add_event_cb(app.carousel, carousel_depth, LV_EVENT_SCROLL, NULL);
+    lv_obj_add_event_cb(app.carousel, on_scrolling, LV_EVENT_SCROLL, NULL);
     lv_obj_t **pages[3] = { &app.pg_rewards, &app.pg_home, &app.pg_chores };
     for (int i = 0; i < 3; i++) {
         *pages[i] = ui_box(app.carousel);

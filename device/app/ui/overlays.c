@@ -716,12 +716,8 @@ void reminder_open(const char *next_icon, const char *next_title, const char *ne
     hill_set_next(&hl, next_icon, next_title, picture ? "" : next_time);
     hill_set_dots(&hl, 1);
     (void)ready;
-    /* Figma keeps Home's side buttons; a tap on one (or anywhere) puts the reminder away */
-    for (int i = 0; i < 2; i++) {
-        lv_obj_t *b = side_button_create(o, i == 0, i == 0 ? "star-line" : "house");
-        side_button_set_big(b, picture, i == 0 ? "star-line" : "house");
-        lv_obj_add_flag(b, LV_OBJ_FLAG_EVENT_BUBBLE);
-    }
+    /* no side buttons here: they would only put the reminder away, and a button that doesn't do
+     * what it shows is not shown (user, 2026-12-02); a tap anywhere still puts it away */
     rem_head = ov_header_in(&rem_header, o, true, title, HEADER_PILL, PILL_HURRY, "timer", "5 min", picture);   /* the younger child's: Big, the Sky */
     if (picture) {   /* the Sky: what is coming (dinner's plate), amber like the timer */
         header_set_sky(rem_head, picture_icon(next_icon, next_title));
@@ -748,7 +744,9 @@ static void ap_burst(lv_obj_t *o, void *u)
 {
     (void)u;
     hal_play(HAL_SOUND_CHIME);
-    fx_confetti(o, CENTER, CENTER, 40, FX_PARTY, 6, 240);
+    fx_glow_ring(o, CENTER, CENTER, 90, 230, 0, 700, 0);
+    fx_glow_shoot(o, CENTER, CENTER, 30, 420, 0, 0);
+    fx_glow_sparkles(o, CENTER, CENTER, 190, 6, C_BUTTER, 1600);
     fx_fly(ap.icon, CENTER, CENTER, CENTER, 70, 294, 0, 420, 0, true);   /* up into the header, then gone */
 }
 static void ap_title(lv_obj_t *o, void *u) { (void)o; (void)u; lv_obj_set_style_opa(ap.head, LV_OPA_COVER, 0); fx_rise(ap.head, 10, 0); }
@@ -862,7 +860,12 @@ static void sx_burst(lv_obj_t *o, void *u)
     (void)u;
     hal_play(HAL_SOUND_CHIME);
     fx_jolt(o, 6, 900, 0);
-    fx_confetti(o, CENTER, CENTER, 100, FX_BRAND, 7, 300);
+    /* a star: butter lights, a ring of them, sparkles, and a slow drift down after */
+    fx_glow_ring(o, CENTER, CENTER, 90, 230, C_BUTTER, 700, 0);
+    fx_glow_ring(o, CENTER, CENTER, 90, 200, 0, 800, 160);
+    fx_glow_shoot(o, CENTER, CENTER, 40, 460, 0, 0);
+    fx_glow_sparkles(o, CENTER, CENTER, 195, 9, C_BUTTER, 2200);
+    fx_glow_rain(o, C_BUTTER, 1400, 700);
     lv_area_t a, oa;
     lv_obj_t *to = sx.pips ? lv_obj_get_child(sx.pips, LV_CLAMP(1, sx.to, 5) - 1) : sx.pill_icon;   /* the younger child's: into its pip */
     lv_obj_get_coords(to, &a);

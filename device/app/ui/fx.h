@@ -74,6 +74,22 @@ void fx_iris(lv_obj_t *pet, uint32_t ms, uint32_t delay_ms);
  * life_ms > 0 fades them out after that long. */
 void fx_halo(lv_obj_t *parent, const uint32_t colors[3], const lv_opa_t opas[3], uint32_t delay_ms, uint32_t life_ms);
 
+/* ---- glow (glow.c): little square lights on a grid that fade by themselves, made for an OLED.
+ * A light is white-hot when lit and cools to its colour; a moving one leaves a tail. All share one
+ * layer on top of the parent, gone when the last light is out. color 0 = the brand's mix. ---- */
+#define FX_GLOW_PARTY 255
+/* A circle of lights that opens from r0 to r1 and glitters as it goes. */
+void fx_glow_ring(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t r0, int32_t r1, uint32_t color, uint32_t ms, uint32_t delay_ms);
+/* A sparkle: a point, a plus, a diamond, four tips, gone. And n of them scattered over ms. */
+void fx_glow_sparkle(lv_obj_t *parent, int32_t cx, int32_t cy, uint32_t color, uint32_t delay_ms);
+void fx_glow_sparkles(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t radius, int n, uint32_t color, uint32_t ms);
+/* Confetti as lights: n fly out of a point (speed px/s), slow, and fall with tails. */
+void fx_glow_shoot(lv_obj_t *parent, int32_t cx, int32_t cy, int n, int32_t speed, uint32_t color, uint32_t delay_ms);
+/* A firework: a light climbs from the foot of the screen to (cx, cy) and opens. */
+void fx_glow_firework(lv_obj_t *parent, int32_t cx, int32_t cy, uint32_t color, uint32_t delay_ms);
+/* Lights drift down from the top for ms. */
+void fx_glow_rain(lv_obj_t *parent, uint32_t color, uint32_t ms, uint32_t delay_ms);
+
 /* ---- small touches ---- */
 void fx_ripple(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t r0, int32_t r1, uint32_t color);
 void fx_ripple_from(lv_obj_t *around, int32_t r0, int32_t r1, uint32_t color);

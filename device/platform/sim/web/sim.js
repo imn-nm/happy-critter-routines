@@ -62,6 +62,9 @@
     if (s.outfit) p.child.outfit = s.outfit;
     if (s.approved) for (const r of p.rewards || []) if (s.approved[r.id]) { r.state = 'approved'; p.child.stars = Math.max(0, p.child.stars - r.cost); }
     if (s.denied) for (const r of p.rewards || []) if (s.denied[r.id]) { r.state = 'denied'; r.note = 'Maybe at the weekend!'; }
+    // The device shows a grown-up's answer once for a reward, and remembers it. So that the panel's
+    // buttons work every time, each answer after the first reaches it as a fresh reward.
+    for (const r of p.rewards || []) if (s.turn && s.turn[r.id]) r.id = `${r.id}~${s.turn[r.id]}`;
     if (s.stars) { p.child.stars += s.stars; p.child.star_note = 'For tidying up without asking'; }
     if (s.streak) for (const k of p.streaks || []) if (s.streak[k.id] != null) k.count = s.streak[k.id];
     renderJumps(p);
@@ -96,7 +99,7 @@
     if (msg.type === 'task_done') (s.done ||= {})[msg.task_id] = msg.at || hhmm();
     if (msg.type === 'chore_done') (s.chores ||= {})[msg.task_id] = true;
     if (msg.type === 'chore_undo' && s.chores) delete s.chores[msg.task_id];
-    if (msg.type === 'reward_request') (s.asked ||= {})[msg.reward_id] = true;
+    if (msg.type === 'reward_request') (s.asked ||= {})[String(msg.reward_id).split('~')[0]] = true;
     if (msg.type === 'outfit') s.outfit = msg.outfit;
     saveServerState(s);
   }
@@ -197,7 +200,7 @@
       speechSynthesis.cancel(); speechSynthesis.speak(u);
     },
     // The device fades a step every 250 ms; the transition smooths each step.
-    brightness(p) { canvas.style.transition = 'filter 0.25s linear'; canvas.style.filter = `brightness(${Math.max(0.15, Math.min(1, p / 100))})`; },
+    brightness(p) { canvas.style.transition = 'filter 0.25s linear'; canvas.style.filter = `brightness(${Math.max(0.15, Math.min(1, p / 60))})`; },   // the firmware's daytime level is 60 of the panel's 100, which on the real OLED is bright: show that as full here, and the night and idle dimming below it
     random: () => (Math.random() * 0x100000000) >>> 0,
     online: () => ($('online').checked ? 1 : 0),
     docked: () => ($('docked').checked ? 1 : 0),
@@ -307,12 +310,23 @@
       if (cmd === 'approve') {
         const s = serverState();
         const r = (plan.rewards || []).find((x) => (s.asked && s.asked[x.id]) || x.state === 'waiting') || (plan.rewards || [])[0];
-        if (r) { (s.approved ||= {})[r.id] = true; saveServerState(s); }
+        if (r) {
+          (s.approved ||= {})[r.id] = true;
+          if (s.denied) delete s.denied[r.id];   // the newest answer is the one that stands
+          (s.turn ||= {})[r.id] = (s.turn[r.id] || 0) + 1;
+          saveServerState(s);
+        }
       }
       if (cmd === 'deny') {
         const s = serverState();
         const r = (plan.rewards || []).find((x) => (s.asked && s.asked[x.id]) || x.state === 'waiting') || (plan.rewards || [])[0];
-        if (r) { (s.denied ||= {})[r.id] = true; if (s.asked) delete s.asked[r.id]; saveServerState(s); }
+        if (r) {
+          (s.denied ||= {})[r.id] = true;
+          if (s.asked) delete s.asked[r.id];
+          if (s.approved) delete s.approved[r.id];
+          (s.turn ||= {})[r.id] = (s.turn[r.id] || 0) + 1;
+          saveServerState(s);
+        }
       }
       if (cmd === 'givestar') {
         const s = serverState();
