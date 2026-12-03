@@ -26,21 +26,20 @@ static const char *const WORM[] = {
 #define SMALL_XY 84
 #define INSET_D 438
 #define INSET_XY 14
-#define NOTE_Y 311            /* Figma "Note · Plain" (At the event); the button's notes ("All done!") at 319 */
-#define NOTE_BUTTON_Y 319
+#define NOTE_Y 327            /* a note stands under Biscuit's feet, just over the hill (it sat on him at 311 and 319; audit, 2026-12-02) */
+#define NOTE_BUTTON_Y 327
 /* the younger one step at a time (Figma "Picture row", Kind=Step, Size=Center): a 272 lime circle
  * concentric with the screen, the step's picture (105) and its name (Poppins SemiBold 24) in navy */
 #define STEP_D 272
 #define STEP_ICON 105
 #define STEP_EDGE_D 154       /* the steps before and after, at the sides */
+#define STEP_EDGE_ICON 48     /* their picture, in the sliver that shows */
 #define STEP_EDGE_FG 0x13192C /* navy at 60 % */
 /* the Get ready checklist: rows 59 apart round the centre line */
 #define STEPS_Y 100
 #define STEPS_H 268
-#define STEPS_ROW 92          /* row centres 145, 238, 330 (Figma Going out · Get ready, 1093:8088) */
-#define STEPS_FOCUS 238
-#define TAP_D 412             /* where the stars twinkle when Biscuit can be tapped: just inside the timer (227 out, 6 wide) */
-#define TAP_CY CENTER
+#define STEPS_ROW 90          /* row centres 160, 250, 340: the finished step slips under the pill, not through it (audit, 2026-12-02) */
+#define STEPS_FOCUS 250
 
 static struct {
     home_cb_t cb;
@@ -260,20 +259,82 @@ static void worm_layout(bool young)
 }
 
 static void ring_opa(void *obj, int32_t v) { lv_obj_set_style_opa(obj, (lv_opa_t)v, 0); }
-/* a star twinkles: it brightens and swells a little, then fades and shrinks away */
-static void twinkle_exec(void *obj, int32_t v)
+/* Biscuit can be tapped (free time): pixel sparkles come and go close round him, each in its own
+ * time, like a little magic about him (user, 2026-12-02: "magical but not over the top"). A sparkle
+ * is drawn in his own pixels (4 px cells): a dot, a small plus, a long plus with a bright middle, and
+ * back, drifting up a cell as it goes; then that spot rests. Only the sparkles' own squares are
+ * redrawn. */
+#define SPARK_CELL 4
+#define SPARK_BOX 36          /* a sparkle's square: 9 cells */
+#define SPARK_TICK_MS 90
+#define SPARK_LIFE 9          /* ticks alight */
+static const struct { int16_t x, y; uint8_t period, offset; uint32_t color; } SPARKS[] = {
+    { 130, 212, 21, 0, C_TEXT },   { 116, 280, 25, 9, C_ACTION }, { 160, 166, 23, 17, C_BUTTER },
+    { 290, 236, 22, 5, C_ACTION }, { 306, 296, 26, 14, C_TEXT },  { 258, 336, 24, 11, C_BUTTER },
+    { 172, 342, 27, 20, C_TEXT },  { 284, 176, 25, 3, C_BUTTER },
+};
+#define NSPARKS (sizeof SPARKS / sizeof SPARKS[0])
+static uint32_t spark_t;
+static lv_timer_t *spark_timer;
+
+/* how big sparkle i is now: 0 nothing, 1 a dot, 2 a plus, 3 and 4 longer; and how far it has risen */
+static int spark_size(unsigned i, int *rise)
 {
-    lv_obj_set_style_image_opa(obj, (lv_opa_t)v, 0);
-    lv_image_set_scale(obj, (uint32_t)(150 + v * 130 / 255));
+    uint32_t t = (spark_t + SPARKS[i].offset) % SPARKS[i].period;
+    static const uint8_t SIZE[SPARK_LIFE] = { 1, 2, 3, 4, 4, 3, 2, 2, 1 };
+    *rise = t < SPARK_LIFE ? (int)(t / 3) : 0;
+    return t < SPARK_LIFE ? SIZE[t] : 0;
 }
 
-/* The stars about Biscuit when he can be tapped, each in its own time. */
-static const struct { int16_t deg, size; uint16_t ms, delay; } STARS[] = {
-    { 210, 16, 900, 0 }, { 236, 12, 700, 350 }, { 304, 14, 800, 600 },
-    { 330, 18, 1000, 150 }, { 150, 12, 750, 800 }, { 30, 16, 850, 450 },
-};
+static void spark_draw(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t c;
+    lv_obj_get_coords(obj, &c);
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    for (unsigned i = 0; i < NSPARKS; i++) {
+        int rise, size = spark_size(i, &rise);
+        if (!size) continue;
+        int32_t cx = c.x1 + SPARKS[i].x, cy = c.y1 + SPARKS[i].y - rise * SPARK_CELL;
+        if (!ui_in_strip(layer, cx - SPARK_BOX, cy - SPARK_BOX, cx + SPARK_BOX, cy + SPARK_BOX)) continue;
+        int arm = size - 1;   /* cells each way from the middle */
+        d.bg_color = COL(SPARKS[i].color);
+        d.bg_opa = size == 1 ? LV_OPA_70 : LV_OPA_COVER;
+        for (int k = -arm; k <= arm; k++) {
+            lv_area_t hz = { cx + k * SPARK_CELL - 2, cy - 2, cx + k * SPARK_CELL + 1, cy + 1 };
+            lv_area_t vt = { cx - 2, cy + k * SPARK_CELL - 2, cx + 1, cy + k * SPARK_CELL + 1 };
+            lv_draw_rect(layer, &d, &hz);
+            if (k) lv_draw_rect(layer, &d, &vt);
+        }
+        if (size >= 3) {   /* the bright middle */
+            d.bg_color = lv_color_white();
+            lv_area_t mid = { cx - 2, cy - 2, cx + 1, cy + 1 };
+            lv_draw_rect(layer, &d, &mid);
+        }
+    }
+}
 
-/* The endless little animations (the cue's breath, the stars, the worm) run only while they show
+static void spark_tick(lv_timer_t *t)
+{
+    (void)t;
+    if (!h.tap_stars || lv_obj_has_flag(h.tap_stars, LV_OBJ_FLAG_HIDDEN)) return;
+    lv_area_t c;
+    lv_obj_get_coords(h.tap_stars, &c);
+    for (unsigned i = 0; i < NSPARKS; i++) {
+        int rise, before = spark_size(i, &rise);
+        spark_t++;
+        int after = spark_size(i, &rise);
+        spark_t--;
+        if (!before && !after) continue;
+        lv_area_t a = { c.x1 + SPARKS[i].x - SPARK_BOX / 2, c.y1 + SPARKS[i].y - SPARK_BOX, c.x1 + SPARKS[i].x + SPARK_BOX / 2, c.y1 + SPARKS[i].y + SPARK_BOX / 2 };
+        lv_obj_invalidate_area(h.tap_stars, &a);
+    }
+    spark_t++;
+}
+
+/* The endless little animations (the cue's breath, the sparkles, the worm) run only while they show
  * and the screen is on: one running keeps LVGL's animation timer, and the chip, awake every frame. */
 static void cue_breathe(bool on)
 {
@@ -293,28 +354,18 @@ static void cue_breathe(bool on)
     lv_anim_start(&ca);
 }
 
+static void stars_run(void)
+{
+    if (!spark_timer) return;
+    if (h.stars_on && !h.dark) lv_timer_resume(spark_timer);
+    else lv_timer_pause(spark_timer);
+}
+
 static void stars_twinkle(bool on)
 {
     if (on == h.stars_on) return;
     h.stars_on = on;
-    uint32_t n = lv_obj_get_child_count(h.tap_stars);
-    for (uint32_t i = 0; i < n && i < sizeof STARS / sizeof STARS[0]; i++) {
-        lv_obj_t *s = lv_obj_get_child(h.tap_stars, (int32_t)i);
-        lv_anim_delete(s, twinkle_exec);
-        if (!on) { twinkle_exec(s, 0); continue; }
-        lv_anim_t t;
-        lv_anim_init(&t);
-        lv_anim_set_var(&t, s);
-        lv_anim_set_exec_cb(&t, twinkle_exec);
-        lv_anim_set_values(&t, 0, 255);
-        lv_anim_set_duration(&t, STARS[i].ms);
-        lv_anim_set_playback_duration(&t, STARS[i].ms);
-        lv_anim_set_repeat_delay(&t, 300 + STARS[i].delay / 2);
-        lv_anim_set_delay(&t, STARS[i].delay);
-        lv_anim_set_path_cb(&t, lv_anim_path_ease_in_out);
-        lv_anim_set_repeat_count(&t, LV_ANIM_REPEAT_INFINITE);
-        lv_anim_start(&t);
-    }
+    stars_run();
 }
 
 static void worm_run(void)
@@ -327,6 +378,7 @@ void home_pause(bool dark)
 {
     h.dark = dark;
     worm_run();
+    stars_run();
 }
 
 /* Figma Going out · Get ready (Step rows): the step now is a lime row 348 wide, fully round, on the
@@ -499,14 +551,17 @@ void home_create(lv_obj_t *page, home_cb_t cb)
         lv_obj_set_size(e, STEP_EDGE_D, STEP_EDGE_D);
         lv_obj_set_pos(e, i ? 298 : 15, CENTER - STEP_EDGE_D / 2);
         ui_style_card(e, EDGE_BG[i], LV_RADIUS_CIRCLE, 0, 0);
-        h.step_edge_icon[i] = ui_icon(e, "shirt", 60, STEP_EDGE_FG);
-        ui_icon_px(h.step_edge_icon[i], "shirt", 60);
-        lv_obj_set_pos(h.step_edge_icon[i], 49, 22);
+        /* the picture alone, in the part of the circle that shows beside the middle one: the name
+         * was cut off there ("Take your p"; audit, 2026-12-02) */
+        h.step_edge_icon[i] = ui_icon(e, "shirt", STEP_EDGE_ICON, STEP_EDGE_FG);
+        ui_icon_px(h.step_edge_icon[i], "shirt", STEP_EDGE_ICON);
+        lv_obj_set_pos(h.step_edge_icon[i], i ? STEP_EDGE_D - 17 - STEP_EDGE_ICON : 17, (STEP_EDGE_D - STEP_EDGE_ICON) / 2);
         h.step_edge_name[i] = ui_label(e, &font_pop600_20, STEP_EDGE_FG, "");
         lv_obj_set_size(h.step_edge_name[i], 118, 2 * lv_font_get_line_height(&font_pop600_20));
         lv_obj_set_style_text_align(h.step_edge_name[i], LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(h.step_edge_name[i], LV_LABEL_LONG_DOT);
         lv_obj_set_pos(h.step_edge_name[i], 20, 82);
+        ui_show(h.step_edge_name[i], false);
         ui_show(e, false);
         h.step_edge[i] = e;
     }
@@ -553,22 +608,16 @@ void home_create(lv_obj_t *page, home_cb_t cb)
 
     h.scrim = scrim_create(page);
     h.timer = timer_create(page);
-    /* the lime arc at 1 o'clock while the alarm sounds: the button there says I'm up; it breathes */
+    /* the lime arc at the check button (11 o'clock) while the alarm sounds: a press there says I'm up; it breathes */
     h.cue = cue_create(page);
     cue_set(h.cue, 0, false);
 
-    /* Biscuit can be tapped (free time): little stars twinkle about him, each in its own time (no
-     * badge: the stars say it), clear of the header, the side buttons and the hill */
+    /* Biscuit can be tapped (free time): pixel sparkles close round him (spark_draw) */
     h.tap_stars = ui_box(page);
     lv_obj_set_size(h.tap_stars, SCREEN_W, SCREEN_H);
-    for (unsigned i = 0; i < sizeof STARS / sizeof STARS[0]; i++) {
-        float ang = STARS[i].deg * 3.14159265f / 180.0f;
-        int32_t r = TAP_D / 2 - 20, sz = STARS[i].size;
-        lv_obj_t *s = ui_icon(h.tap_stars, "star-fill", sz, i % 2 ? C_TEXT : C_ACTION);
-        lv_obj_set_pos(s, CENTER + (int32_t)(cosf(ang) * r) - sz / 2, TAP_CY + (int32_t)(sinf(ang) * r) - sz / 2);
-        lv_image_set_pivot(s, sz / 2, sz / 2);
-        twinkle_exec(s, 0);   /* they twinkle while they show (stars_twinkle) */
-    }
+    lv_obj_add_event_cb(h.tap_stars, spark_draw, LV_EVENT_DRAW_MAIN, NULL);
+    spark_timer = lv_timer_create(spark_tick, SPARK_TICK_MS, NULL);
+    lv_timer_pause(spark_timer);
 
     hill_create(page, &h.hill, on_hill);
 
@@ -581,7 +630,7 @@ void home_create(lv_obj_t *page, home_cb_t cb)
 
     h.left = side_button_create(page, true, "star-line");
     lv_obj_add_event_cb(h.left, fire, LV_EVENT_CLICKED, (void *)(intptr_t)HOME_TAP_REWARDS);
-    h.right = side_button_create(page, false, "house");   /* Figma: the house means Chores (its pill has it too) */
+    h.right = side_button_create(page, false, "list");   /* the chore list (the house was a mistake; user, 2026-12-02) */
     lv_obj_add_event_cb(h.right, fire, LV_EVENT_CLICKED, (void *)(intptr_t)HOME_TAP_CHORES);
 
     header_create(page, &h.hdr);
@@ -671,9 +720,8 @@ static void step_show_pending(bool pop)
         const char *text = h.step_pend[i ? 2 : 0].text;
         ui_show(h.step_edge[i], text[0] != 0);
         if (!text[0]) continue;
-        step_picture_set(h.step_edge_icon[i], h.step_pend[i ? 2 : 0].icon, 60);
-        lv_obj_set_pos(h.step_edge_icon[i], 49, 22);
-        ui_set_text(h.step_edge_name[i], text);
+        step_picture_set(h.step_edge_icon[i], h.step_pend[i ? 2 : 0].icon, STEP_EDGE_ICON);
+        lv_obj_set_pos(h.step_edge_icon[i], i ? STEP_EDGE_D - 17 - STEP_EDGE_ICON : 17, (STEP_EDGE_D - STEP_EDGE_ICON) / 2);
     }
     if (pop) {
         fx_ripple_from(h.step, STEP_D / 2, STEP_D / 2 + 60, C_DONE);
@@ -781,8 +829,10 @@ void home_render(const home_view_t *v)
     }
     ui_show(h.tap_stars, pet_on && v->tap_ring);
     stars_twinkle(pet_on && v->tap_ring);
-    ui_show(h.cue, v->cue);
-    cue_breathe(v->cue);
+    /* no lime arc at the button any more (user, 2026-12-02: "remove the arc highlight"): the note
+     * itself says to press */
+    ui_show(h.cue, false);
+    cue_breathe(false);
     if (v->cue) cue_set(h.cue, v->cue_ring, v->cue_dark);
 
     bool to_sleep = v->mood == PET_MOOD_SLEEP;   /* the night screen: what the day showed goes at once, no ghost of it */
@@ -823,6 +873,7 @@ void home_render(const home_view_t *v)
     if (!card && to_sleep) ui_hide_now(h.card.root);
     else ui_reveal(h.card.root, card, 10);
     if (card) {
+        lime_card_set_big(&h.card, v->picture);
         if (v->card != CARDPOS_NONE) {
             lime_card_set(&h.card, v->card_icon[0] ? v->card_icon : NULL, v->card_text, v->card_end);
         } else {
@@ -831,7 +882,7 @@ void home_render(const home_view_t *v)
             lime_card_set(&h.card, "listchecks", n, CARD_END_NONE);
         }
         lv_obj_update_layout(h.card.root);
-        lv_obj_align(h.card.root, LV_ALIGN_TOP_MID, 0, v->card != CARDPOS_NONE && v->card_end == CARD_END_BUTTON ? NOTE_BUTTON_Y : NOTE_Y);
+        lv_obj_align(h.card.root, LV_ALIGN_TOP_MID, 0, (v->card != CARDPOS_NONE && v->card_end == CARD_END_BUTTON ? NOTE_BUTTON_Y : NOTE_Y) - (v->picture ? 5 : 0));   /* the younger child's is taller: clear of the hill */
     }
 
     /* ---- Biscuit's words: beside his head, under whatever the header shows ---- */
@@ -843,17 +894,19 @@ void home_render(const home_view_t *v)
             below = lv_obj_get_y(h.hdr.root) + lv_obj_get_height(h.hdr.root);
         }
         bubble_set_speaker(&h.bubble, v->picture);   /* the younger child's: said out loud */
-        bubble_say_pet(&h.bubble, say, below, v->sides ? 206 : SCREEN_H);
+        bubble_say_pet(&h.bubble, say, below, v->sides ? (v->picture ? 197 : 206) : SCREEN_H);
     } else bubble_hide(&h.bubble);
 
     /* ---- the hill ---- */
     h.bottom = v->bottom;
     switch (v->bottom) {
     case BOTTOM_GAMES:   /* the free-time wheel (Figma Free time · Spin): one Games button, no curve; the younger child's is the round game pad */
-        if (v->picture) hill_set_round(&h.hill, "game", v->spin);   /* in Biscuit's room, the wheel beside it */
+        /* in Biscuit's room, the wheel beside it: the same two round buttons at either age (the older
+         * child's was Next squeezed on one line over a Spin pill; audit, 2026-12-02) */
+        if (v->picture || v->spin) hill_set_round(&h.hill, "game", v->spin);
         else hill_set_button(&h.hill, NULL, "Games");
         break;
-    case BOTTOM_SPIN:   /* Biscuit's room in free time: what's next, and back to the wheel */
+    case BOTTOM_SPIN:   /* (not used since 2026-12-02) what's next, and back to the wheel */
         if (v->next_title[0]) hill_set_next_button(&h.hill, v->next_icon, v->next_title, v->next_time, "wheel", "Spin");
         else hill_set_button(&h.hill, "wheel", "Spin");
         break;
@@ -867,7 +920,7 @@ void home_render(const home_view_t *v)
 
     /* ---- the side buttons (the younger child's are bigger) ---- */
     side_button_set_big(h.left, v->picture, "star-line");
-    side_button_set_big(h.right, v->picture, "house");
+    side_button_set_big(h.right, v->picture, "list");
     ui_reveal(h.left, v->sides, 0);
     ui_reveal(h.right, v->sides && !v->rewards_only, 0);
 }

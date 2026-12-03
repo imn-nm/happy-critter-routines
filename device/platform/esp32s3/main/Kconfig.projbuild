@@ -53,7 +53,26 @@ menu "MyToki"
         int "GPIO of the button at 1 o'clock"
         default 0
         help
-            The BOOT button (GPIO0) until the enclosure's own button is wired.
+            The BOOT button (GPIO0) until the enclosure's own button is wired. With a check button
+            fitted (one of the two options below) this is the Home button. With neither, it is the
+            handheld's only button and does both jobs, as it always has: Home when away from Home,
+            check on Home.
+
+    config MYTOKI_CHECK_GPIO
+        int "GPIO of the check button at 11 o'clock (-1: none)"
+        default -1
+        help
+            A second button wired to a pin (active low): the check button, "I did it". Leave at -1
+            when the check button is the board's PWR key (below) or not fitted.
+
+    config MYTOKI_CHECK_PWR_KEY
+        bool "The board's PWR key is the check button"
+        default n
+        help
+            Read presses of the PWR key from the AXP2101 power chip and send them to the app as the
+            check button; the button at 1 o'clock is then Home. Not tried on a board yet when
+            written (2026-12-02): until it is, leave this off, or the handheld has no working check
+            button. A long press of that key still switches the board off: the power chip's own doing.
 
     config MYTOKI_SOUND
         bool "Chimes on the speaker"

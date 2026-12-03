@@ -40,7 +40,7 @@ static const struct { bool classic; int id; const char *name; } GAME_CIRCLES[] =
     { false, GAME_BATH, "Bath" },
     { false, GAME_CARROT, "Carrots" },
     { false, GAME_BUBBLES, "Bubbles" },
-    { true, CL_ROLL, "Roll home" },
+    { true, CL_ROLL, "Roll" },   /* short enough for 20 px inside its circle */
     { true, CL_TRAIL, "Trail" },
     { true, CL_MAZE, "Maze" },
     { true, CL_BRICKS, "Bricks" },
@@ -164,19 +164,20 @@ static void set_header(const char *icon, const char *title)
     /* My pet (Figma "Playtime · My buddy"): the page's name and what is chosen on it (no play time:
      * it isn't a game); the younger child's has no clock */
     bool young = ui_picture();
-    pl.head.low = young && pl.buddy;   /* the younger child's My pet: the title at y 54 */
-    if (pl.buddy) {
+    pl.head.low = false;
+    if (pl.buddy) {   /* the page's name alone: the choices come right under it */
         header_set_sky(&pl.head, NULL);
         header_set_big(&pl.head, false);
-        header_set(&pl.head, young ? NULL : ui_clock(), head_title, HEADER_TEXT, PILL_CALM, NULL, pl.choice_text);
+        header_set(&pl.head, young ? NULL : ui_clock(), head_title, HEADER_NONE, PILL_CALM, NULL, NULL);
         return;
     }
     /* the younger child's menu: the Sky alone; its start card: the Sky and the game's name, Big (Figma
      * Younger · Playtime · Games, Games · Bath time); in a game, as the older child's */
     if (young && !pl.in_game) {
-        header_set_sky(&pl.head, ui_sky());
-        /* the play time's timer runs round the menu: the icon in its colour (none on the start card) */
-        header_set_sky_tone(&pl.head, pl.card_game >= 0 ? 0 : pl.left < 600 ? C_HURRY : C_PLENTY);
+        /* the menu has no top picture any more (the kite there was hard to read; user, 2026-12-02):
+         * the games fill the screen and the ring round them shows the play time. The start card keeps it. */
+        header_set_sky(&pl.head, pl.card_game >= 0 ? ui_sky() : NULL);
+        header_set_sky_tone(&pl.head, 0);
         header_set_big(&pl.head, pl.card_game >= 0);
         header_set(&pl.head, NULL, pl.card_game >= 0 ? head_title : NULL, HEADER_NONE, PILL_DONE, NULL, NULL);
         return;
@@ -223,7 +224,8 @@ enum { EP_BUDDY, EP_COLOUR, EP_HAT, EP_FACE, EP_NECK, EP_COUNT };
 static const char *const EP_TITLE[EP_COUNT] = { "My buddy", "Colour", "Hat", "Face", "Neck" };
 #define CHOICE_D 72
 #define CHOICE_GAP 16
-#define CHOICES_Y 126
+#define CHOICES_Y 98        /* right under the title: at 126 they covered the pet's head, and the hat being chosen (audit, 2026-12-02) */
+#define CHOICE_NAME_Y 366   /* what is chosen ("Party hat"), under the pet */
 
 /* the words for what is chosen ("Party hat"; the fur's colour "Cream") */
 static const char *const ACC_NAME[PET_ACC_COUNT] = {
@@ -383,6 +385,11 @@ static void editor_controls(void)
         if (i == 0) { lv_image_set_pivot(ic, 18, 18); lv_image_set_rotation(ic, 1800); }
         lv_obj_add_event_cb(nb, on_page_arrow, LV_EVENT_CLICKED, (void *)(intptr_t)(i == 0 ? -1 : 1));
     }
+    /* what is chosen, in words, under him */
+    lv_obj_t *nm = ui_label(pl.editor, F_BODY_P, C_TEXT, pl.choice_text);
+    lv_obj_set_width(nm, 300);
+    lv_obj_set_style_text_align(nm, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(nm, CENTER - 150, CHOICE_NAME_Y);
     /* five dots at y 440: the page's lime and long */
     lv_obj_t *dots = ui_row(pl.editor, 6);
     for (int i = 0; i < EP_COUNT; i++) {
@@ -392,13 +399,7 @@ static void editor_controls(void)
     }
     lv_obj_update_layout(dots);
     lv_obj_set_pos(dots, CENTER - lv_obj_get_width(dots) / 2, 440);
-    /* "Press when done" (Figma Note · Button) at y 384, and the cue at the button */
-    lime_card_t c;
-    lime_card_create(pl.editor, &c, 0);
-    lime_card_set(&c, "backpack", "Press when done", CARD_END_BUTTON);
-    lv_obj_update_layout(c.root);
-    lv_obj_align(c.root, LV_ALIGN_TOP_MID, 0, 384);
-    cue_set(cue_create(pl.editor), 0, false);
+    /* no "Press when done" and no cue: the Home button puts it away, as it does everything (user, 2026-12-02) */
     set_header(NULL, EP_TITLE[page]);
 }
 
@@ -428,8 +429,7 @@ static void editor_open(int page)
     if (!pl.buddy_pet) {
         pl.buddy_pet = pet_create(pl.root, SCREEN_W);
         lv_obj_set_pos(pl.buddy_pet, 0, 0);
-        pet_look_t bl = pet_default_look(SCREEN_W);
-        bl.dy += PET_LOW_CELLS;   /* Playtime keeps the Figma height */
+        pet_look_t bl = pet_default_look(SCREEN_W);   /* at Home's height: clear of the choices over him */
         pet_set_look(pl.buddy_pet, &bl);
         lv_obj_move_to_index(pl.buddy_pet, 0);
         pet_set_mood(pl.buddy_pet, PET_MOOD_HAPPY);
@@ -633,26 +633,40 @@ static void start_game(int i)
 
 /* A game's circle: the raised disc with a hairline rim, the game's picture in lime and, under it
  * inside the circle, its short name in small type (picture view: a bigger picture alone). */
-/* The younger child's menu (Figma Younger · Playtime · Games): the four easy games two by two, a 132
- * chip circle with the game's picture (64) and its name under it. */
+/* The younger child's games (redesigned 2026-12-02; the user: "old school with bad graphics and
+ * layout"): four dark discs set like a clover round the wheel's button, each game in its own colour
+ * (a thin ring and its picture), its name inside under the picture. Dark ground, colour only in the
+ * lines: the old ones were flat blue discs in a square with the names loose between them. */
+#define YG_D 146
+#define YG_R 121              /* how far each disc's middle is from the middle of the screen */
+static const struct { int8_t dx, dy; uint32_t color; } YG[4] = {
+    { 0, -1, 0x7CC4FF },      /* Bath: water blue, at the top */
+    { 1, 0, 0xF7945A },       /* Carrots: carrot orange, at the right */
+    { -1, 0, 0xEAB5DE },      /* Bubbles: soap pink, at the left */
+    { 0, 1, 0x65CDAA },       /* Roll home: grass mint, at the bottom */
+};
 static void game_circle_young(int i)
 {
-    int32_t x = i % 2 ? 245 : 89, y = i / 2 ? 261 : 88;
+    int32_t cx = CENTER + YG[i].dx * YG_R, cy = CENTER + YG[i].dy * YG_R;
     lv_obj_t *c = ui_box(pl.menu);
-    lv_obj_set_size(c, 132, 132);
-    lv_obj_set_pos(c, x, y);
-    ui_style_card(c, C_CHIP, LV_RADIUS_CIRCLE, 0, 0);
-    lv_obj_set_style_bg_color(c, COL(C_HILL_LINE), LV_STATE_PRESSED);
+    lv_obj_set_size(c, YG_D, YG_D);
+    lv_obj_set_pos(c, cx - YG_D / 2, cy - YG_D / 2);
+    ui_style_card(c, C_RAISED, LV_RADIUS_CIRCLE, 0, 0);
+    lv_obj_set_style_border_width(c, 3, 0);
+    lv_obj_set_style_border_color(c, lv_color_mix(lv_color_hex(YG[i].color), COL(C_RAISED), 150), 0);
+    lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(c, COL(C_CHIP), LV_STATE_PRESSED);
     lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(c, on_game_circle, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     const char *icon = GAME_CIRCLES[i].classic ? CLASSIC[GAME_CIRCLES[i].id].icon : MENU[GAME_CIRCLES[i].id].icon;
-    lv_obj_t *ic = ui_icon(c, icon, 64, C_TEXT);
-    lv_obj_center(ic);
+    lv_obj_t *ic = ui_icon(c, icon, 64, YG[i].color);
+    lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 22);
     lv_obj_add_flag(ic, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_t *l = ui_label(pl.menu, &font_pop600_20, C_TEXT_MUTED, GAME_CIRCLES[i].name);
-    lv_obj_set_width(l, 132);
+    lv_obj_t *l = ui_label(c, &font_pop600_20, C_TEXT, GAME_CIRCLES[i].classic ? CLASSIC[GAME_CIRCLES[i].id].title : GAME_CIRCLES[i].name);
+    lv_obj_set_width(l, YG_D - 24);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(l, x, y + 138);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 92);
+    lv_obj_add_flag(l, LV_OBJ_FLAG_EVENT_BUBBLE);
 }
 
 static void game_circle(int i, bool picture)
@@ -669,19 +683,21 @@ static void game_circle(int i, bool picture)
     lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(c, on_game_circle, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     const char *icon = GAME_CIRCLES[i].classic ? CLASSIC[GAME_CIRCLES[i].id].icon : MENU[GAME_CIRCLES[i].id].icon;
-    lv_obj_t *ic = ui_icon(c, icon, picture ? 52 : 44, C_LIME);
+    lv_obj_t *ic = ui_icon(c, icon, picture ? 52 : 36, C_LIME);
     lv_obj_add_flag(ic, LV_OBJ_FLAG_EVENT_BUBBLE);
     if (picture) { lv_obj_center(ic); return; }
-    lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 14);
-    lv_obj_t *l = ui_label(c, F_FINE, C_TEXT, GAME_CIRCLES[i].name);
-    lv_obj_set_width(l, GC_D - 16);
+    /* the name at 20, the smallest a child reads (it was 16): the picture a size down and higher,
+     * the name across the circle's wide middle */
+    lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 12);
+    lv_obj_t *l = ui_label(c, F_DETAIL, C_TEXT, GAME_CIRCLES[i].name);
+    lv_obj_set_width(l, GC_D - 8);
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 62);
+    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 49);
     lv_obj_add_flag(l, LV_OBJ_FLAG_EVENT_BUBBLE);
 }
 
-/* The round button under the games (Figma "Nav button · Big", 61 with a lime ring): back to the wheel. */
+/* The wheel's round button among the games: back to the wheel. */
 static void on_back_to_wheel(lv_event_t *e)
 {
     (void)e;
@@ -709,7 +725,12 @@ static void open_menu(void)
     ui_show(pl.shade_top, false);
     ui_show(pl.shade_low, false);
     set_header(NULL, NULL);
-    fx_spring_children(pl.menu, 40);   /* the circles spring in */
+    /* the circles spring in, one after another; on the way in from Home they wait for the dip */
+    uint32_t wait = pl.timer_obj ? 0 : 150, k = 0, n = lv_obj_get_child_count(pl.menu);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *c = lv_obj_get_child(pl.menu, (int32_t)i);
+        if (!lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) fx_spring(c, wait + 30 * k++);
+    }
 }
 
 static void close_sliding(int dir);
@@ -719,7 +740,7 @@ bool play_in_game(void) { return pl.root && pl.in_game && !pl.see_you; }
 
 /* Swipe left or right: the menu turns its pages (left for the next games, right to come back), and
  * from the first page a swipe right leaves. A game ignores swipes (a drag is play): only the button
- * at 1 o'clock leaves it. Tilting never swipes. */
+ * (Home) leaves it. Tilting never swipes. */
 static bool on_swipe(lv_obj_t *owner, int dir, lv_point_t start, void *user, bool commit)
 {
     (void)owner; (void)user;
@@ -744,11 +765,11 @@ static bool on_swipe(lv_obj_t *owner, int dir, lv_point_t start, void *user, boo
 void play_button(void)
 {
     if (!pl.root) return;
-    if (pl.see_you || pl.standalone) { play_close(); return; }   /* My pet: the button is done */
+    /* the check button answers what Playtime asks, and never leaves: the Home button is the way out
+     * of a game, the games and My pet (user, 2026-12-02) */
+    if (pl.see_you) { play_close(); return; }
+    if (pl.standalone || pl.buddy) return;   /* My pet: nothing to check there */
     if (pl.card_game >= 0) { start_game(pl.card_game); return; }   /* the start card: the button plays it */
-    if (!pl.in_game) return;
-    open_menu();   /* the way out of a game: back to the menu */
-    hal_play(HAL_SOUND_TICK);
 }
 
 /* ---------------------------------------------------------------- see you later */
@@ -780,8 +801,7 @@ static void see_you_later(void)
     /* Figma "Playtime · See you later": the room, Biscuit waving, "Time to get ready", what's next */
     lv_obj_t *pet = pet_create(pl.root, SCREEN_W);
     lv_obj_set_pos(pet, 0, 0);
-    pet_look_t sl = pet_default_look(SCREEN_W);
-    sl.dy += PET_LOW_CELLS;   /* Playtime keeps the Figma height */
+    pet_look_t sl = pet_default_look(SCREEN_W);   /* at Home's height: the younger child's header reached his ears (audit, 2026-12-02) */
     pet_set_look(pet, &sl);
     pet_force_clip(pet, PET_CLIP_WAVE);
     scrim_create(pl.root);
@@ -792,7 +812,7 @@ static void see_you_later(void)
     lime_card_create(pl.root, &c, 0);
     lime_card_set(&c, "clock", "Time to get ready", CARD_END_NONE);
     lv_obj_update_layout(c.root);
-    lv_obj_align(c.root, LV_ALIGN_TOP_MID, 0, 322);
+    lv_obj_align(c.root, LV_ALIGN_TOP_MID, 0, 328);   /* under his feet, as Home's notes */
     header_t h;
     header_create(pl.root, &h);
     if (ui_picture()) { header_set_sky(&h, ui_sky()); header_set_big(&h, true); }   /* the younger child's: the Sky, Big */
@@ -869,15 +889,16 @@ void play_close(void)
 {
     lv_obj_t *root = pl.root;
     forget();
-    /* often called from one of its own buttons: the fade lets LVGL finish the event first */
-    if (root) overlay_fade_away(root);
+    /* often called from one of its own buttons: the dip lets LVGL finish the event first */
+    if (root) overlay_dip_away(root);
 }
 
 static void close_sliding(int dir)
 {
+    (void)dir;   /* it used to slide off after the finger: a screen-wide slide judders on the board */
     lv_obj_t *root = pl.root;
     forget();
-    if (root) overlay_slide_away(root, dir);
+    if (root) overlay_dip_away(root);
 }
 
 void play_open(int32_t seconds_left, const char *next_title, const char *next_icon, const char *next_time, const char *pet_name,
@@ -915,10 +936,13 @@ void play_open(int32_t seconds_left, const char *next_title, const char *next_ic
     pl.card_game = -1;
     if (picture) for (int i = 0; i < 4; i++) game_circle_young(i);   /* Bath, Carrots, Bubbles, Roll home */
     else for (int i = 0; i < GAME_CIRCLE_COUNT; i++) game_circle(i, picture);
-    if (!picture) {   /* the younger child's menu has the four games alone */
+    /* the wheel's round button, back among the games now that Biscuit's room has no buttons of its
+     * own (user, 2026-12-02): under the older child's rows, in the middle of the younger child's four */
+    {
+        int32_t d = picture ? 68 : 61;
         lv_obj_t *wb = ui_box(pl.menu);
-        lv_obj_set_size(wb, 61, 61);
-        lv_obj_set_pos(wb, CENTER - 31, 402);
+        lv_obj_set_size(wb, d, d);
+        lv_obj_set_pos(wb, CENTER - d / 2, picture ? CENTER - d / 2 : 402);
         ui_style_card(wb, C_RAISED, LV_RADIUS_CIRCLE, 0, 0);
         lv_obj_set_style_border_width(wb, 3, 0);
         lv_obj_set_style_border_color(wb, COL(C_ACTION), 0);
@@ -927,7 +951,7 @@ void play_open(int32_t seconds_left, const char *next_title, const char *next_ic
         lv_obj_add_flag(wb, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_ext_click_area(wb, 8);
         lv_obj_add_event_cb(wb, on_back_to_wheel, LV_EVENT_CLICKED, NULL);
-        lv_obj_center(ui_icon(wb, "retry", 36, C_ACTION));
+        lv_obj_center(ui_icon(wb, "wheel", 36, C_ACTION));
     }
 
     /* the header: the clock, the game's name, the play time left in a mint pill */
@@ -940,7 +964,10 @@ void play_open(int32_t seconds_left, const char *next_title, const char *next_ic
     open_menu();
     play_set_time_left(seconds_left);
     pl.timer_obj = lv_timer_create(step, STEP_MS, NULL);
-    overlay_enter_push(pl.root);   /* opened by a tap on Biscuit: in from the right, out the same way */
+    /* opened by a tap on Biscuit or on Games: through black, the games springing up as it lifts (it
+     * used to slide in from the right over the wheel; user, 2026-12-02: "the transitions need to be
+     * more seamless") */
+    overlay_enter_dip(pl.root);
 }
 
 /* My pet: a long tap on the pet, any time. The pet in its room, My buddy then Dress up a swipe

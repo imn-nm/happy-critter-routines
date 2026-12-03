@@ -320,9 +320,16 @@ lv_obj_t *status_pill_create(lv_obj_t *parent, const char *icon, const char *tex
 #define HEADER_BIG_X 77
 #define HEADER_BIG_W 312
 #define HEADER_FOOT_Y 385      /* Big's pill, at the foot of the screen */
-#define SKY_D 52
-#define SKY_Y 24
+/* The younger child's picture leads (audit, 2026-12-02): the Sky is an 80 disc with a 48 picture at
+ * y 16, and the title under it steps down to Montserrat Bold 32 on 36 px lines (most names then fit
+ * one line, so Biscuit's words stay clear of the side buttons). */
+#define SKY_D 80
+#define SKY_Y 16
+#define SKY_ICON 48
+#define SKY_EDGES 8
+static const int8_t SKY_EDGE[SKY_EDGES][2] = { { -2, 0 }, { 2, 0 }, { 0, -2 }, { 0, 2 }, { -2, -2 }, { 2, -2 }, { -2, 2 }, { 2, 2 } };
 static const lv_font_t *const F_BIG_TITLE = &font_mon700_40;
+static const lv_font_t *const F_SKY_TITLE = &font_mon700_32;
 static const lv_font_t *const F_BIG_CLOCK = &font_pop500_24;
 
 void header_create(lv_obj_t *parent, header_t *h)
@@ -337,10 +344,16 @@ void header_create(lv_obj_t *parent, header_t *h)
     lv_obj_set_flex_align(h->root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(h->root, 0, 0);
     /* Figma "Sky": a bg/raised disc with the sun, the moon or the task's icon (32) in it */
+    /* the picture alone, no disc behind it (user, 2026-12-02). It reads on any room by a dark edge:
+     * the same picture in ink, drawn a little out in eight directions under it, like an outline */
     h->sky = ui_box(h->root);
     lv_obj_set_size(h->sky, SKY_D, SKY_D);
-    ui_style_card(h->sky, C_RAISED, LV_RADIUS_CIRCLE, 0, 0);
-    h->sky_icon = ui_icon(h->sky, "sun", 32, C_STAR);
+    for (int k = 0; k < SKY_EDGES; k++) {
+        lv_obj_t *e = ui_icon(h->sky, "sun", SKY_ICON, C_INK);
+        lv_obj_set_style_image_opa(e, 200, 0);
+        lv_obj_align(e, LV_ALIGN_CENTER, SKY_EDGE[k][0], SKY_EDGE[k][1]);
+    }
+    h->sky_icon = ui_icon(h->sky, "sun", SKY_ICON, C_STAR);
     lv_obj_center(h->sky_icon);
     ui_show(h->sky, false);
     h->clock = ui_label(h->root, F_HEADER_CLOCK, C_CLOCK, "");
@@ -366,7 +379,11 @@ void header_set_big(header_t *h, bool big) { h->big = big; }
 /* the timer's colour while one runs; without one the moon iris, anything else amber */
 static void sky_color(header_t *h)
 {
-    if (h->sky_name[0]) ui_set_color(h->sky_icon, h->sky_tone ? h->sky_tone : !strcmp(h->sky_name, "moon") ? C_NIGHT : C_STAR);
+    if (!h->sky_name[0]) return;
+    uint32_t c = h->sky_tone ? h->sky_tone : !strcmp(h->sky_name, "moon") ? C_NIGHT : C_STAR;
+    /* lifted a quarter towards white: with no disc it sits on the room itself, which can be bright */
+    lv_color_t lc = lv_color_mix(lv_color_white(), lv_color_hex(c), 64);
+    ui_set_color(h->sky_icon, ((uint32_t)lc.red << 16) | ((uint32_t)lc.green << 8) | lc.blue);
 }
 
 void header_set_sky(header_t *h, const char *icon)
@@ -376,7 +393,12 @@ void header_set_sky(header_t *h, const char *icon)
     snprintf(h->sky_name, sizeof h->sky_name, "%s", name);
     ui_show(h->sky, *name != 0);
     if (!*name) return;
-    ui_icon_set(h->sky_icon, name, 32);
+    ui_icon_set(h->sky_icon, name, SKY_ICON);
+    for (int k = 0; k < SKY_EDGES; k++) {
+        lv_obj_t *e = lv_obj_get_child(h->sky, k);
+        ui_icon_set(e, name, SKY_ICON);
+        lv_obj_align(e, LV_ALIGN_CENTER, SKY_EDGE[k][0], SKY_EDGE[k][1]);
+    }
     sky_color(h);
     lv_obj_center(h->sky_icon);
 }
@@ -397,23 +419,23 @@ void header_set(header_t *h, const char *clock, const char *title, header_below_
     if (c) ui_set_text(h->clock, clock);
     ui_show(h->title, t);
     /* the size first, then the words, so the lines are counted in the right font */
-    const lv_font_t *tf = big ? F_BIG_TITLE : F_TITLE;
+    const lv_font_t *tf = big ? (s ? F_SKY_TITLE : F_BIG_TITLE) : F_TITLE;
     if (lv_obj_get_style_text_font(h->title, 0) != tf) {
         lv_obj_set_style_text_font(h->title, tf, 0);
         lv_obj_set_style_text_font(h->clock, big ? F_BIG_CLOCK : F_HEADER_CLOCK, 0);
         lv_obj_set_style_max_width(h->title, big ? HEADER_BIG_W : 256, 0);
-        lv_obj_set_style_text_line_space(h->title, big ? 40 - lv_font_get_line_height(F_BIG_TITLE) : 0, 0);   /* Figma: 40 px lines */
+        lv_obj_set_style_text_line_space(h->title, big ? (s ? 36 : 40) - lv_font_get_line_height(tf) : 0, 0);   /* Figma: 40 px lines (36 under the Sky) */
         lv_obj_set_width(h->root, big ? HEADER_BIG_W : 340);
         lv_obj_set_x(h->root, big ? HEADER_BIG_X : 63);
     }
     if (t) ui_set_text(h->title, title);
     bool two = false;
-    if (t && big && s) { lv_obj_update_layout(h->title); two = lv_obj_get_height(h->title) > lv_font_get_line_height(F_BIG_TITLE); }
+    if (t && big && s) { lv_obj_update_layout(h->title); two = lv_obj_get_height(h->title) > lv_font_get_line_height(tf); }
     int32_t y, title_gap = 0, pill_gap, text_gap;
     if (s) {
-        /* the Sky at y 24, the title's text box at 84 (78 with two lines) */
+        /* the Sky at y 16..96, the title's text box right under it */
         y = SKY_Y;
-        title_gap = (two ? 72 : 78) - (SKY_Y + SKY_D);
+        title_gap = two ? -2 : 0;
     } else if (big) {
         y = c ? 22 : 49;                                           /* the clock's text at 27, the title's at 55 */
         title_gap = c ? 49 - (22 + lv_font_get_line_height(F_BIG_CLOCK)) : 0;
@@ -938,9 +960,11 @@ void ring_set(lv_obj_t *ring, const ring_style_t *s)
 
 /* ================================================================ button cue (Playtime) */
 /* the cue's state lives in its user data: the ring (0..100) in the low byte, dark in bit 8. Its
- * box is just the arc at 1 o'clock (r 224-230, on the timer's line, 293-307 degrees, round ends), so its breathing
- * redraws that corner and not the whole screen. */
-#define CUE_X 310
+ * box is just the arc at the check button, 11 o'clock since the buttons swapped sides (user, 2026-12-02;
+ * it was at 1 o'clock, 293-307 degrees): r 224-230, on the timer's line, 233-247 degrees, round ends, so
+ * its breathing redraws that corner and not the whole screen. */
+#define CUE_DEG 240           /* the middle of the arc: 11 o'clock */
+#define CUE_X 84
 #define CUE_Y 12
 #define CUE_W 72
 #define CUE_H 52
@@ -968,8 +992,8 @@ static void cue_draw(lv_event_t *e)
     a.rounded = 1;
     a.radius = 232;          /* Figma "Button cue": 9 px wide on the timer's line (227) */
     a.width = 9;
-    a.start_angle = 293;
-    a.end_angle = 307;
+    a.start_angle = CUE_DEG - 7;
+    a.end_angle = CUE_DEG + 7;
     a.color = COL(cue_dark ? C_CHIP : C_ACTION);
     a.opa = LV_OPA_COVER;
     if (cue_ring && !cue_dark) {
@@ -978,8 +1002,8 @@ static void cue_draw(lv_event_t *e)
         a.color = COL(C_ACTION);
         int half = 7 * cue_ring / 100;
         if (half <= 0) return;
-        a.start_angle = 300 - half;
-        a.end_angle = 300 + half;
+        a.start_angle = CUE_DEG - half;
+        a.end_angle = CUE_DEG + half;
     }
     lv_draw_arc(layer, &a);
 }
@@ -1075,30 +1099,38 @@ void lime_card_wrap(lime_card_t *c, int32_t max_text)
     lv_obj_set_style_pad_ver(c->root, 8, 0);
 }
 
+/* The colour rule (user, 2026-12-02): lime is the primary action, lavender is secondary and
+ * messages. A note the button answers ("Press to start", "All done!") is the screen's primary action,
+ * so it is lime; a note that only tells ("Time to get ready", "3 chores left today") is lavender. */
+static uint32_t note_bg(card_end_t end) { return end == CARD_END_BUTTON || end == CARD_END_TAP ? C_ACTION : C_SYSTEM; }
+
 void lime_card_set_color(lime_card_t *c, uint32_t bg)
 {
-    (void)bg;   /* MyToki 2: every note is lavender (role/system) */
-    lv_obj_set_style_bg_color(c->root, COL(C_SYSTEM), 0);
+    (void)bg;   /* the note's colour follows what it is (note_bg) */
+    lv_obj_set_style_bg_color(c->root, COL(note_bg(c->end_kind)), 0);
 }
 
 void lime_card_set(lime_card_t *c, const char *icon, const char *text, card_end_t end)
 {
     ui_show(c->steps, false);
-    if (c->step_look) {   /* back to Note · Plain: lavender, Detail 20 */
+    if (c->step_look) {   /* back to Note · Plain: Detail 20 */
         c->step_look = false;
-        lv_obj_set_style_bg_color(c->root, COL(C_SYSTEM), 0);
-        lv_obj_set_style_pad_ver(c->root, 6, 0);
-        lv_obj_set_style_text_font(c->text, F_DETAIL, 0);
+        lv_obj_set_style_pad_ver(c->root, c->big ? 8 : 6, 0);
+        lv_obj_set_style_text_font(c->text, c->big ? F_BODY_P : F_DETAIL, 0);
     }
+    if (!lv_color_eq(lv_obj_get_style_bg_color(c->root, 0), COL(note_bg(end)))) lv_obj_set_style_bg_color(c->root, COL(note_bg(end)), 0);
     ui_show(c->icon, icon != NULL && *icon);
-    if (icon && *icon) ui_icon_set(c->icon, icon, 20);
+    if (icon && *icon) ui_icon_set(c->icon, icon, c->icon_px ? c->icon_px : 20);
     if (text && strcmp(lv_label_get_text(c->text), text) && !lv_obj_has_flag(c->root, LV_OBJ_FLAG_HIDDEN)) fx_slide(c->root, 8, 0);
     ui_set_text(c->text, text);
     if (c->end_kind == end) return;
     c->end_kind = end;
     lv_obj_t *e = c->end;
-    ui_show(e, end != CARD_END_NONE);
-    lv_obj_set_style_pad_right(c->root, end == CARD_END_NONE ? 16 : end == CARD_END_OK ? 6 : 10, 0);
+    /* a note the button answers has no ring of its own any more (user, 2026-12-02): a ring is only
+     * ever a box to tap, and the lime arc at the check button is the one sign for "press" */
+    bool plain = end == CARD_END_NONE || end == CARD_END_BUTTON;
+    ui_show(e, !plain);
+    lv_obj_set_style_pad_right(c->root, plain ? 16 : end == CARD_END_OK ? 6 : 10, 0);
     ui_show(c->end_dot, false);
     ui_show(c->end_label, end == CARD_END_OK);
     lv_obj_set_style_bg_opa(e, LV_OPA_TRANSP, 0);
@@ -1133,6 +1165,16 @@ void lime_card_set(lime_card_t *c, const char *icon, const char *text, card_end_
     default:
         break;
     }
+}
+
+/* The younger child's note: a 28 px picture and Body 22, so the picture leads the words. */
+void lime_card_set_big(lime_card_t *c, bool big)
+{
+    if (c->big == big) return;
+    c->big = big;
+    c->icon_px = big ? 28 : 20;
+    lv_obj_set_style_pad_ver(c->root, big ? 8 : 6, 0);
+    lv_obj_set_style_text_font(c->text, big ? F_BODY_P : F_DETAIL, 0);
 }
 
 void lime_card_set_steps(lime_card_t *c, int total, int done)
@@ -1233,14 +1275,30 @@ void bubble_say(bubble_t *b, const char *text, int32_t x, int32_t y)
  * reaches further down (20 px under `below`, the lowest y it reaches). It may cover the top of the
  * side button, as in Figma. */
 #define BUBBLE_X 246
+/* `avoid_y`: the top of the side button beside it (SCREEN_H: none). When the header pushes the words
+ * down onto the button, they first get a wider line (so they stand less tall), and if they still
+ * reach it they move left to end before it: his words are never under a button (audit, 2026-12-02). */
 void bubble_say_pet(bubble_t *b, const char *text, int32_t below, int32_t avoid_y)
 {
-    (void)avoid_y;
+    lv_obj_set_style_max_width(b->label, 160, 0);
     ui_set_text(b->label, text);
     lv_obj_update_layout(b->root);
+    int32_t gap = avoid_y < SCREEN_H ? 12 : 20;
     int32_t y = 206 - 12 - lv_obj_get_height(b->root);
-    if (y < below + 20) y = below + 20;
-    bubble_say(b, text, BUBBLE_X, y);
+    if (y < below + gap) y = below + gap;
+    int32_t x = BUBBLE_X;
+    if (y + lv_obj_get_height(b->root) > avoid_y) {
+        lv_obj_set_style_max_width(b->label, 230, 0);
+        lv_obj_update_layout(b->root);
+        y = 206 - 12 - lv_obj_get_height(b->root);
+        if (y < below + gap) y = below + gap;
+        if (y + lv_obj_get_height(b->root) > avoid_y) {
+            int32_t right = SCREEN_W - 24 - 72 - 8;   /* the big side button's left edge, and a gap */
+            if (x + lv_obj_get_width(b->root) > right) x = right - lv_obj_get_width(b->root);
+            if (x < 130) x = 130;
+        }
+    }
+    bubble_say(b, text, x, y);
 }
 
 void bubble_say_top(bubble_t *b, const char *text, int32_t y)
@@ -1437,6 +1495,7 @@ enum { LPART_ICON = 1, LPART_TITLE, LPART_DETAIL, LPART_END, LPART_NOW, LPART_DA
 #define LROW_DAY_EDGE 296   /* and Edge */
 
 static const lv_font_t *const F_ROW = &font_pop600_24;
+static int32_t widest_word(const char *t, const lv_font_t *font);
 
 lv_obj_t *list_row_create(lv_obj_t *slot, lrow_kind_t kind, bool picture, const char *icon, const char *title,
                           const char *detail, lrow_end_t end, bool checked)
@@ -1471,9 +1530,18 @@ lv_obj_t *list_row_create(lv_obj_t *slot, lrow_kind_t kind, bool picture, const 
     lv_obj_t *ic = ui_icon(card, icon && *icon ? icon : "star-line", picture ? 72 : 48, icf);
     lv_image_set_inner_align(ic, LV_IMAGE_ALIGN_CENTER);
     lv_obj_set_user_data(ic, (void *)(intptr_t)LPART_ICON);
-    lv_obj_t *tt = ui_label(card, picture ? &font_pop600_20 : F_ROW, fg, title);
+    lv_obj_t *tt = ui_label(card, F_ROW, fg, title);
     lv_label_set_long_mode(tt, LV_LABEL_LONG_DOT);
     lv_obj_set_user_data(tt, (void *)(intptr_t)LPART_TITLE);
+    if (picture) {
+        /* the younger child's names are as big as My day's (they were 20 beside a 72 picture; audit,
+         * 2026-12-02): 28 when the widest word fits the row at its narrowest (an Edge row), else 24,
+         * on two lines at most (list_row_style) */
+        int32_t bw = (kind == LROW_NOW || kind == LROW_FREE) ? (kind == LROW_NOW ? 3 : 2) : 0, cw = 328 - 2 * bw;
+        int32_t room = end != LROW_END_NONE ? cw - 132 : cw - 88;
+        lv_obj_set_style_text_font(tt, widest_word(title ? title : "", &font_pop600_28) <= room ? &font_pop600_28 : &font_pop600_24, 0);
+        lv_obj_set_style_text_line_space(tt, UI_FIT_SPACE, 0);
+    }
     if (picture && kind == LROW_DONE) {   /* Figma Picture row · Done: the picture at 50 %, the name at 60 % */
         lv_obj_set_style_image_opa(ic, LV_OPA_50, 0);
         lv_obj_set_style_text_opa(tt, LV_OPA_60, 0);
@@ -1593,6 +1661,12 @@ void list_row_style(lv_obj_t *card, float d)
     int32_t w = day ? (int32_t)lroundf(LROW_DAY_W - (LROW_DAY_W - LROW_DAY_EDGE) * k)
               : pic ? (int32_t)lroundf(400 - 72 * k) : (int32_t)lroundf(416 - 24 * k);
     int32_t hc = pic ? (int32_t)lroundf(96 - 16 * k) : (int32_t)lroundf(79 - 5 * k);
+    /* a chore's pill on the line stands as tall as a task's pill there, which has its outline round
+     * it: 83 for the older child (79 + 2 x 2), 102 for the younger (96 + 2 x 3). It was 4 and 6 px
+     * shorter (user, 2026-12-02: "match chore pills to their task pills"). A row away they are the same. */
+    int kind = (int)(f & 0xF);
+    int32_t grow = (kind == LROW_CHORE || kind == LROW_CHORE_DONE) ? (int32_t)lroundf((pic ? 6 : 4) * (1.0f - k)) : 0;
+    hc += grow;
     int32_t pull = pic ? LROW_PIC_PULL : LROW_PULL;
     int32_t ty = (int32_t)lroundf((d > 0 ? -1 : 1) * pull * fmaxf(0.0f, ad - 1.0f));
     if (lv_obj_get_style_translate_y(card, 0) != ty) lv_obj_set_style_translate_y(card, ty, 0);
@@ -1623,20 +1697,20 @@ void list_row_style(lv_obj_t *card, float d)
             case LPART_TITLE: {
                 int32_t tw = (has_end ? end_x - 14 : cw - in) - tx;
                 lv_obj_set_width(c, tw);
-                if (day) lv_obj_set_height(c, LV_SIZE_CONTENT);
+                if (pic) lv_obj_set_height(c, LV_SIZE_CONTENT);
                 lv_obj_update_layout(c);
                 int32_t lh = lv_obj_get_height(c);
-                if (day) {   /* two lines at most */
+                if (pic) {   /* two lines at most */
                     const lv_font_t *font = lv_obj_get_style_text_font(c, 0);
                     int32_t two = 2 * lv_font_get_line_height(font) + UI_FIT_SPACE;
                     if (lh > two) lv_obj_set_height(c, lh = two);
                 }
-                lv_obj_set_pos(c, tx, pic ? (hc - lh) / 2 : (int32_t)lroundf(10 - 2 * k));
+                lv_obj_set_pos(c, tx, pic ? (hc - lh) / 2 : (int32_t)lroundf(10 - 2 * k) + grow / 2);
                 break;
             }
             case LPART_DETAIL:
                 lv_obj_set_width(c, (has_end ? end_x - 14 : cw - in) - tx);
-                lv_obj_set_pos(c, tx, (int32_t)lroundf(40 - 2 * k));
+                lv_obj_set_pos(c, tx, (int32_t)lroundf(40 - 2 * k) + grow / 2);
                 break;
             case LPART_END:
                 box_size(c, box);
@@ -2178,6 +2252,62 @@ void overlay_enter_pop(lv_obj_t *o)
     run_anim(o, anim_scale, 205, 256, 420, ui_path_spring, pop_done);
 }
 
+/* ---- the dip: a black sheet on the top layer, over everything, that comes and goes ---- */
+#define DIP_IN_MS 130
+#define DIP_OUT_MS 190
+static lv_obj_t *dip_show, *dip_drop;   /* the overlay to show, or to take away, when the sheet is black */
+static void dip_bg(void *obj, int32_t v) { lv_obj_set_style_bg_opa(obj, (lv_opa_t)v, 0); }
+static void dip_gone(lv_anim_t *a) { lv_obj_delete(a->var); }
+static void dip_forget(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target(e);
+    if (o == dip_show) dip_show = NULL;
+    if (o == dip_drop) dip_drop = NULL;
+}
+static void dip_black(lv_anim_t *a)
+{
+    if (dip_show) { lv_obj_remove_flag(dip_show, LV_OBJ_FLAG_HIDDEN); dip_show = NULL; }
+    if (dip_drop) {
+        lv_obj_t *o = dip_drop;
+        dip_drop = NULL;
+        swipe_t *s = lv_obj_get_user_data(o);
+        if (s && s->on_close) s->on_close(s->user);
+        lv_obj_delete(o);
+    }
+    lv_obj_move_foreground(a->var);
+    run_anim(a->var, dip_bg, LV_OPA_COVER, LV_OPA_TRANSP, DIP_OUT_MS, ui_path_out, dip_gone);
+}
+static void dip_start(void)
+{
+    lv_obj_t *sheet = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(sheet);
+    lv_obj_set_size(sheet, SCREEN_W, SCREEN_H);
+    lv_obj_set_pos(sheet, 0, 0);
+    lv_obj_set_style_bg_color(sheet, COL(C_SCREEN), 0);
+    lv_obj_set_style_bg_opa(sheet, LV_OPA_TRANSP, 0);
+    lv_obj_add_flag(sheet, LV_OBJ_FLAG_CLICKABLE);   /* a touch during the change lands on nothing */
+    run_anim(sheet, dip_bg, LV_OPA_TRANSP, LV_OPA_COVER, DIP_IN_MS, ui_path_in_out, dip_black);
+}
+
+void overlay_enter_dip(lv_obj_t *o)
+{
+    if (!o) return;
+    lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(o, dip_forget, LV_EVENT_DELETE, NULL);
+    dip_show = o;
+    dip_start();
+}
+
+void overlay_dip_away(lv_obj_t *o)
+{
+    if (!o || leaving(o)) return;
+    lv_obj_add_flag(o, LV_OBJ_FLAG_USER_1);   /* on its way out: it never starts leaving twice */
+    lv_obj_add_event_cb(o, dip_forget, LV_EVENT_DELETE, NULL);
+    if (dip_drop && dip_drop != o) lv_obj_delete(dip_drop);
+    dip_drop = o;
+    dip_start();
+}
+
 void overlay_slide_away(lv_obj_t *o, int dir)
 {
     if (!o || leaving(o)) return;
@@ -2210,7 +2340,15 @@ void swipe_to_close(lv_obj_t *screen, void (*on_close)(void *), void *user)
 
 lv_obj_t *overlay_create(void)
 {
-    lv_obj_t *o = ui_box(lv_layer_top());
+    /* the layer every overlay lives on must sit still at 0. While a sheet or screen is on its way in
+     * (below the bottom edge, or beside it) the layer has more in it than fits, and LVGL let a drag on
+     * it scroll it: the next overlay then stood part way down (My day stopping a third of the way up,
+     * My buddy half way; the boards, 2026-12-02). screen_init makes it unscrollable; this puts back any
+     * offset all the same. */
+    lv_obj_t *top = lv_layer_top();
+    lv_obj_remove_flag(top, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+    if (lv_obj_get_scroll_x(top) || lv_obj_get_scroll_y(top)) lv_obj_scroll_to(top, 0, 0, LV_ANIM_OFF);
+    lv_obj_t *o = ui_box(top);
     lv_obj_set_size(o, SCREEN_W, SCREEN_H);
     lv_obj_add_flag(o, LV_OBJ_FLAG_CLICKABLE);
     ui_style_card(o, C_SCREEN, 0, 0, 0);

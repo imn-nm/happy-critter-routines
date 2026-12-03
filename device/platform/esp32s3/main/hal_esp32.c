@@ -61,7 +61,7 @@ static volatile bool wifi_up;
 static QueueHandle_t net_q, sound_q, input_q;
 
 typedef struct { int kind; char *json; } net_msg_t; /* kind 0: fetch the plan, 1: send */
-typedef struct { int kind; float x, y, z; } input_t; /* kind 0: the button, 1: a motion sample */
+typedef struct { int kind; float x, y, z; } input_t; /* kind 0: the check button, 1: a motion sample, 2: the Home button, 3: the only button */
 
 /* ================================================================ app lock helpers */
 static void with_lock_day(const char *json, size_t len)
@@ -727,21 +727,72 @@ static void wifi_start(void)
     esp_netif_sntp_init(&sntp);
 }
 
-/* ================================================================ the button at 1 o'clock */
+/* ================================================================ the two buttons */
+/* The button at 1 o'clock (a pin: BOOT) and the check button at 11 o'clock: a second pin, or the
+ * board's PWR key, which only the power chip sees. With a check button the one at 1 o'clock is Home;
+ * without, it is the only button and does both jobs. */
+#ifdef CONFIG_MYTOKI_CHECK_PWR_KEY
+#define AXP_IRQ_EN2 0x41      /* bit 1: the PWR key going down, bit 3: a short press */
+#define AXP_IRQ_STATUS2 0x49  /* the same bits; writing a 1 clears it */
+#define AXP_PKEY_DOWN 0x02
+/* True once for each press of the PWR key (the chip latches it until it is cleared here). */
+static bool pwr_key_pressed(void)
+{
+    static bool armed;
+    if (!axp) return false;   /* the power chip is found by the battery's first look */
+    if (!armed) {
+        uint8_t en = 0;
+        if (!axp_read(AXP_IRQ_EN2, &en)) return false;
+        uint8_t on[2] = { AXP_IRQ_EN2, (uint8_t)(en | AXP_PKEY_DOWN) }, clr[2] = { AXP_IRQ_STATUS2, 0xFF };
+        i2c_master_transmit(axp, on, 2, 50);
+        i2c_master_transmit(axp, clr, 2, 50);
+        armed = true;
+        return false;
+    }
+    uint8_t st = 0;
+    if (!axp_read(AXP_IRQ_STATUS2, &st) || !(st & AXP_PKEY_DOWN)) return false;
+    uint8_t clr[2] = { AXP_IRQ_STATUS2, st };
+    i2c_master_transmit(axp, clr, 2, 50);
+    return true;
+}
+#endif
+
 static void button_task(void *arg)
 {
     (void)arg;
-    const gpio_num_t pin = (gpio_num_t)CONFIG_MYTOKI_BUTTON_GPIO;
-    gpio_config_t io = { .pin_bit_mask = 1ULL << pin, .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE };
-    gpio_config(&io);
-    int last = 1, stable = 0;
+    const int pins[2] = { CONFIG_MYTOKI_BUTTON_GPIO, CONFIG_MYTOKI_CHECK_GPIO };
+#ifdef CONFIG_MYTOKI_CHECK_PWR_KEY
+    const bool two = true;
+#else
+    const bool two = CONFIG_MYTOKI_CHECK_GPIO >= 0;
+#endif
+    const int KIND[2] = { two ? 2 : 3, 0 };   /* 1 o'clock: Home (alone: both jobs); 11 o'clock: check */
+    for (int k = 0; k < 2; k++) {
+        if (pins[k] < 0) continue;
+        gpio_config_t io = { .pin_bit_mask = 1ULL << pins[k], .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE };
+        gpio_config(&io);
+    }
+    int last[2] = { 1, 1 }, stable[2] = { 0, 0 };
+#ifdef CONFIG_MYTOKI_CHECK_PWR_KEY
+    int look = 0;
+#endif
     for (;;) {
-        int v = gpio_get_level(pin);
-        if (v != last) { stable = 0; last = v; }
-        else if (++stable == (screen_dark ? 1 : 3) && v == 0) { /* pressed for 30 ms (dark: two looks, 50 ms apart) */
-            input_t in = { 0 };
-            xQueueSend(input_q, &in, 0);
+        for (int k = 0; k < 2; k++) {
+            if (pins[k] < 0) continue;
+            int v = gpio_get_level((gpio_num_t)pins[k]);
+            if (v != last[k]) { stable[k] = 0; last[k] = v; }
+            else if (++stable[k] == (screen_dark ? 1 : 3) && v == 0) { /* pressed for 30 ms (dark: two looks, 50 ms apart) */
+                input_t in = { .kind = KIND[k] };
+                xQueueSend(input_q, &in, 0);
+            }
         }
+#ifdef CONFIG_MYTOKI_CHECK_PWR_KEY
+        /* the power chip is asked every 50 ms (200 ms while dark): a talk on the I2C bus each time */
+        if (++look >= (screen_dark ? 4 : 5)) {
+            look = 0;
+            if (pwr_key_pressed()) { input_t in = { .kind = 0 }; xQueueSend(input_q, &in, 0); }
+        }
+#endif
         vTaskDelay(pdMS_TO_TICKS(screen_dark ? 50 : 10));
     }
 }
@@ -944,6 +995,8 @@ static void input_timer(lv_timer_t *t)
     input_t in;
     while (xQueueReceive(input_q, &in, 0) == pdTRUE) {
         if (in.kind == 0) mytoki_button();
+        else if (in.kind == 2) mytoki_button_home();
+        else if (in.kind == 3) mytoki_button_single();
         else mytoki_motion(in.x, in.y, in.z);
     }
 }

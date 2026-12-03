@@ -145,7 +145,7 @@ const char *ui_sky(void);
 void ring_set_scale(lv_obj_t *ring, int32_t permille);
 void ring_set_wave(lv_obj_t *ring, bool wave, int8_t drift);
 
-/* ---- the lime arc at 1 o'clock: the housing's button does something now (the alarm's I'm up, Playtime) ---- */
+/* ---- the lime arc at the check button (11 o'clock): a press does something now (I'm up, Press to start) ---- */
 lv_obj_t *cue_create(lv_obj_t *parent);
 /* The screen went dark (true) or came back: the widgets' own timers stop and start. */
 void ui_widget_timers_pause(bool paused);
@@ -164,7 +164,7 @@ void page_dots_set(lv_obj_t *dots, int page);
  * the button ticks). The old "lime card" names stay. ---- */
 typedef enum {
     CARD_END_NONE,
-    CARD_END_BUTTON,   /* ring: the hardware button ticks it */
+    CARD_END_BUTTON,   /* the check button answers it: lime, no ring (the cue at the button says press) */
     CARD_END_TAP,      /* ring: tap it */
     CARD_END_DONE,     /* filled navy circle with a tick */
     CARD_END_OK,       /* lime "OK" pill: closes it */
@@ -175,11 +175,14 @@ typedef struct {
     card_end_t end_kind;
     int done_shown;
     bool step_look;
+    bool big;          /* the younger child's: a 28 px picture, Body 22 */
+    int icon_px;
 } lime_card_t;
 void lime_card_create(lv_obj_t *parent, lime_card_t *c, int32_t width);
 void lime_card_set(lime_card_t *c, const char *icon, const char *text, card_end_t end);
 /* Step: "done+1/total" in front of the words. */
 void lime_card_set_steps(lime_card_t *c, int total, int done);
+void lime_card_set_big(lime_card_t *c, bool big);
 void lime_card_set_color(lime_card_t *c, uint32_t bg);
 void lime_card_wrap(lime_card_t *c, int32_t max_text);
 
@@ -231,6 +234,11 @@ lv_obj_t *note_create(lv_obj_t *parent, int32_t y);
 void swipe_to_close(lv_obj_t *screen, void (*on_close)(void *user), void *user);
 lv_obj_t *overlay_create(void);
 void overlay_enter_push(lv_obj_t *overlay);
+/* A change of scene through black: the screen under it dims away in 130 ms, the overlay is there, and
+ * the black lifts in 190 ms. Nothing slides across the display, so nothing judders on the board, and
+ * between two black screens (the wheel and the games) only what is on them changes. */
+void overlay_enter_dip(lv_obj_t *overlay);
+void overlay_dip_away(lv_obj_t *overlay);
 void overlay_enter_rise(lv_obj_t *overlay);
 /* Pops up from the middle of the screen: grows from 80 % with a small spring, fading in. */
 void overlay_enter_pop(lv_obj_t *overlay);

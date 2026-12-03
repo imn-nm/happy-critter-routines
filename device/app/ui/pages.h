@@ -16,6 +16,9 @@ void rewards_page_render(const day_plan_t *p, int stars, bool picture);
 void rewards_page_asked(const char *id);
 
 void chores_page_create(lv_obj_t *page, page_cb_t on_done);
+/* The check button on Chores: the chore to tick, the first one still to do from the line down
+ * (-1: none). */
+int chores_page_next(const day_plan_t *p);
 void chores_page_render(const day_plan_t *p, int now_min, bool picture);
 /* Biscuit lives in his room along the bottom of the chores page: let him rest while it's off screen. */
 void chores_page_visible(bool visible);

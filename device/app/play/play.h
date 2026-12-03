@@ -3,7 +3,7 @@
  * Roll home, then the five classic games in classic.c). My pet (play_open_pet) is not a game: a
  * long tap on the pet opens it any time, to pick the character and its colour and to dress it up.
  * Swipe left for the next page and right for the one before; swiping right from the first page
- * leaves. A game ignores swipes: only the button at 1 o'clock takes it back to the menu.
+ * leaves. A game ignores swipes: only the Home button leaves it.
  * Five minutes before the next thing it stops and Biscuit says "See you later!".
  */
 #pragma once
@@ -33,4 +33,4 @@ void play_close(void);
 void play_set_paused(bool paused);
 /* The hardware button while a game is on (back to the menu; Biscuit says mid-round: "Button") or
  * the goodbye / My pet is showing (close). */
-void play_button(void);
+void play_button(void);   /* the check button: plays the game on a start card, answers "See you later" */

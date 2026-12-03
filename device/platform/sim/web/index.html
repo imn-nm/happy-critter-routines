@@ -24,17 +24,20 @@
             <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity="0.35"/>
           </filter>
         </defs>
-        <!-- the button at 1 o'clock sits on the rim, under the shell's edge -->
+        <!-- the two buttons sit on the rim, under the shell's edge: Home (cream, 1 o'clock) and
+             check (green, 11 o'clock) -->
         <path id="btnShape" d="" fill="url(#btn)"/>
+        <path id="btnHomeShape" d="" fill="#cfc7a8" stroke="#8f8a72" stroke-width="2"/>
         <circle cx="300" cy="300" r="292" fill="url(#shell)" filter="url(#drop)"/>
         <circle cx="300" cy="300" r="284" fill="none" stroke="#3a456e" stroke-width="2" opacity="0.6"/>
         <circle cx="300" cy="300" r="246" fill="#0b0f1d"/>
         <circle cx="300" cy="300" r="240" fill="#040605"/>
       </svg>
       <canvas id="screen" width="466" height="466" aria-label="MyToki screen"></canvas>
-      <button class="hw-button" id="hwButton" aria-label="Hardware button (Space)"></button>
+      <button class="hw-button" id="hwButton" aria-label="Check button (Space)"></button>
+      <button class="hw-button hw-home" id="hwHome" aria-label="Home button (H)"></button>
     </div>
-    <p class="hint">Click to touch. Drag sideways to swipe: it turns the pages on Home and backs out of lists and Playtime (a game, then the menu). Tap Next on the hill (or flick up on Home) to lift the day's schedule; drag it up and down to see the whole day, and drag down from its top edge to put it away. Chores scroll the same way. The green button at 1 o'clock (or <kbd>Space</kbd>) is the hardware button. A quick drag down on the morning alarm snoozes it. The arrow keys tilt the handheld for the motion games; the Tilt pad, Shake and Knock are in the panel.</p>
+    <p class="hint">Click to touch. Drag sideways to swipe: it turns the pages on Home and backs out of lists and Playtime (a game, then the menu). Tap Next on the hill (or flick up on Home) to lift the day's schedule; drag it up and down to see the whole day, and drag down from its top edge to put it away. Chores scroll the same way. There are two buttons: the cream one at 1 o'clock (or <kbd>H</kbd>) is Home, back to the Home screen from anywhere; the green one at 11 o'clock (or <kbd>Space</kbd>) is the check button, "I did it". A quick drag down on the morning alarm snoozes it. The arrow keys tilt the handheld for the motion games; the Tilt pad, Shake and Knock are in the panel.</p>
   </section>
 
   <aside class="panel">

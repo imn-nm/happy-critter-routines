@@ -4,7 +4,7 @@
  * Biscuit's LED stage), inside Playtime's frame: its header, play time pill, timer and status pill.
  * Made for a 10-year-old: easy to understand, not easy to win; each keeps its best. Touch where it
  * plays best (Maze Munch also tilts, Brick Bounce takes a tilt too, Roll home is all tilt); only the
- * button at 1 o'clock leaves a game.
+ * Home button leaves a game.
  */
 #pragma once
 #include <stdbool.h>

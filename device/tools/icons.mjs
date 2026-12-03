@@ -46,7 +46,8 @@ const BIG = new Set(['gift', 'book', 'game', 'cookie', 'brick', 'friends', 'moon
 // The younger child's step circle draws a step's picture at 104 (Figma 105): the pictures mytoki.c's
 // step_picture gives, and the task icons a step falls back to most.
 const STEP = new Set(['toothbrush', 'toilet', 'soap', 'bath', 'shower', 'shoes', 'shirt', 'backpack', 'sandwich', 'apple',
-  'water', 'book', 'bed', 'ball', 'meal', 'brick', 'sparkles', 'moon', 'check', 'star-line', 'house', 'sofa', 'pencil', 'music']);
+  'water', 'book', 'bed', 'ball', 'meal', 'brick', 'sparkles', 'moon', 'check', 'star-line', 'house', 'sofa', 'pencil', 'music',
+  'pants', 'sock']);
 // The younger child's middle sizes: the shop's pictures and the worm's play at 56, the games at 64.
 const MID = new Set(['gift', 'book', 'game', 'cookie', 'brick', 'friends', 'kite', 'film', 'icecream', 'music', 'pencil', 'tree',
   'puzzle', 'star-line', 'play', 'bed', 'game-bath', 'game-carrot', 'game-bubbles', 'game-roll', 'retry', 'go']);
@@ -76,7 +77,10 @@ function lucideSvg(name) {
 
 const icons = new Map();
 // The kit's star is filled (ratings); task icons use the outline "star-line".
-for (const f of fs.readdirSync(FK).filter(f => f.endsWith('.svg'))) icons.set(f === 'star.svg' ? 'star-fill' : f.slice(0, -4), fs.readFileSync(path.join(FK, f), 'utf8'));
+// (some of the kit's files were exported in a dimmed state, stroke-opacity 0.35: music and tree came
+// out faint on the wheel. An icon is always drawn solid; the app sets how bright it is.)
+for (const f of fs.readdirSync(FK).filter(f => f.endsWith('.svg')))
+  icons.set(f === 'star.svg' ? 'star-fill' : f.slice(0, -4), fs.readFileSync(path.join(FK, f), 'utf8').replace(/\s(stroke-|fill-)?opacity="[^"]*"/g, ''));
 for (const [name, lucide] of Object.entries(FROM_LUCIDE)) if (!icons.has(name)) icons.set(name, lucideSvg(lucide));
 // Iconly draws in black; only the alpha is kept, but white keeps them like the kit's.
 for (const f of fs.readdirSync(ICONLY).filter(f => f.endsWith('.svg')))

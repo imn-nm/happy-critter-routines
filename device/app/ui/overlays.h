@@ -70,5 +70,10 @@ sys_screen_t system_showing(void);
 void overlays_close_all(void);
 /* Something is open over the day (a sheet, a celebration, a reminder). */
 bool overlays_any_open(void);
+/* The check button on a celebration (a reward approved, stars, a streak): it puts it away. True when
+ * one was open. */
+bool overlays_ack(void);
+/* The check button on "Other things to finish": the row on the line is ticked. */
+void others_check(void);
 /* Left alone for a while: the schedule and the to-finish list slide away. */
 void overlays_close_idle(void);

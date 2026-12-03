@@ -6,6 +6,7 @@
 // shots.json: [{ "name": "home", "plan": "school-day.json", "at": "07:05", "picture": false,
 //                "steps": [{ "wait": 1500 }, { "button": true }, { "tap": [233, 400] },
 //                          { "swipe": "left" }, { "debug": "approve" }, { "advance": 300 }] }]
+// "button" is the check button (11 o'clock), "home" the Home button (1 o'clock).
 // Also: "docked", "battery" and "unpaired" on a shot; steps "flick" (a snooze), "pair", "docked", "battery".
 // "wait" runs the app for that many ms with the clock moving; "advance" jumps the clock (seconds).
 // The accelerometer: "tilt": [x, y] (-1..1, stays until changed), "shake": ms, "knock": n, "still": ms.
@@ -117,11 +118,25 @@ function runShot(shot) {
       ex.sim_step(16);
     }
   };
+  // the screen as a PNG, now
+  const frame = () => {
+    const fb = new Uint16Array(ex.memory.buffer, ex.sim_fb(), W * H);
+    const rgba = Buffer.alloc(W * H * 4);
+    for (let i = 0; i < W * H; i++) {
+      const v = fb[i], r = v >> 11, g = (v >> 5) & 63, b = v & 31;
+      rgba[i * 4] = (r << 3) | (r >> 2); rgba[i * 4 + 1] = (g << 2) | (g >> 4); rgba[i * 4 + 2] = (b << 3) | (b >> 2); rgba[i * 4 + 3] = 255;
+    }
+    return png(rgba);
+  };
+  const saved = [];   // { "save": "name" } steps: pictures taken along the way (a long run, many moments)
   run(shot.loadMs ?? 800);
   for (const s of shot.steps || []) {
+    if (s.save) saved.push([s.save, frame()]);
     if (s.wait) run(s.wait);
     if (s.advance) simMs += s.advance * 1000;
     if (s.button) { ex.sim_button(); run(50); }
+    if (s.home) { ex.sim_button_home(); run(50); }
+    if (s.single) { ex.sim_button_single(); run(50); }   // a board with one button only
     if (s.tap) { ex.sim_pointer(s.tap[0], s.tap[1], 1); run(60); ex.sim_pointer(s.tap[0], s.tap[1], 0); run(60); }
     if (s.swipe) {
       // { swipe: 'left'|'right', y, from, dist, ms }: a finger moving sideways, sampled every 16 ms
@@ -152,13 +167,7 @@ function runShot(shot) {
     if (s.still) run(s.still);
   }
   run(shot.settleMs ?? 100);
-  const fb = new Uint16Array(ex.memory.buffer, ex.sim_fb(), W * H);
-  const rgba = Buffer.alloc(W * H * 4);
-  for (let i = 0; i < W * H; i++) {
-    const v = fb[i], r = v >> 11, g = (v >> 5) & 63, b = v & 31;
-    rgba[i * 4] = (r << 3) | (r >> 2); rgba[i * 4 + 1] = (g << 2) | (g >> 4); rgba[i * 4 + 2] = (b << 3) | (b >> 2); rgba[i * 4 + 3] = 255;
-  }
-  return { png: png(rgba), sent };
+  return { png: frame(), sent, saved };
 }
 
 const shots = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
@@ -167,7 +176,8 @@ fs.mkdirSync(outDir, { recursive: true });
 const only = process.argv[4];
 for (const shot of shots) {
   if (only && !shot.name.includes(only)) continue;
-  const { png: buf, sent } = runShot(shot);
+  const { png: buf, sent, saved } = runShot(shot);
+  for (const [name, b] of saved) fs.writeFileSync(path.join(outDir, name + '.png'), b);
   fs.writeFileSync(path.join(outDir, shot.name + '.png'), buf);
   console.log(`${shot.name}.png${sent.length ? '  sent: ' + sent.join(' | ') : ''}`);
 }

@@ -150,7 +150,9 @@ EXPORT(sim_pointer) void sim_pointer(int32_t x, int32_t y, int32_t down)
     q_len++;
 }
 
-EXPORT(sim_button) void sim_button(void) { mytoki_button(); }
+EXPORT(sim_button) void sim_button(void) { mytoki_button(); }             /* the check button, 11 o'clock */
+EXPORT(sim_button_single) void sim_button_single(void) { mytoki_button_single(); }   /* a one-button board, for tests */
+EXPORT(sim_button_home) void sim_button_home(void) { mytoki_button_home(); }   /* the Home button, 1 o'clock */
 
 /* the page's pretend accelerometer: the tilt pad, Shake and Knock, 50 Hz */
 EXPORT(sim_motion) void sim_motion(float ax, float ay, float az) { mytoki_motion(ax, ay, az); }

@@ -227,7 +227,7 @@ static void shelf(const day_reward_t *rd, int idx, int stars, bool just)
     if (open && !enough) {
         char more[24];
         snprintf(more, sizeof more, "%d more star%s to go", rd->cost - stars, rd->cost - stars == 1 ? "" : "s");
-        lv_obj_t *m = ui_label(words, F_FINE, C_TEXT_MUTED, more);
+        lv_obj_t *m = ui_label(words, F_DETAIL, C_TEXT_MUTED, more);   /* 20: nothing a child reads is smaller (it was 16) */
         lv_obj_set_width(m, room);
     }
     /* centred on the picture; three lines would cross the plank, so they sit on it instead */
@@ -366,6 +366,10 @@ void rewards_page_parallax(float t)
 #define CH_FADE_Y 67         /* the fade behind the header */
 #define CH_FOCUS 256
 #define CH_PIC_FOCUS 233
+/* with nothing finished yet there is no row above the line, so the line moves up under the header:
+ * the list starts there instead of under an empty band, and a third row fits (audit, 2026-12-02) */
+#define CH_FOCUS_TOP 190
+#define CH_PIC_FOCUS_TOP 186
 
 static struct {
     page_cb_t on_done;
@@ -487,6 +491,7 @@ static void chore_card(const day_chore_t *c, int idx, bool picture)
     const char *icon = c->icon[0] ? c->icon : "sparkles";
     lv_obj_t *card = list_row_create(slot, done ? LROW_CHORE_DONE : LROW_CHORE, picture, picture ? picture_icon(icon, c->title) : icon,
                                      c->title, when, LROW_END_CHECK, done);
+    if (picture) list_row_set_day(card);   /* the same size as a task's pill on My day (user, 2026-12-02: they were wider) */
     /* a tap checks it, or unchecks one done by mistake */
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(card, COL(done ? C_CHIP : C_TEXT), LV_STATE_PRESSED);
@@ -529,10 +534,10 @@ void chores_page_render(const day_plan_t *p, int now_min, bool picture)
     snprintf(s, sizeof s, "%d of %d done", done, shown);
     /* the house, as on Home's Chores button; the younger child's page has the title alone */
     if (picture) header_set(&ch.head, NULL, "Chores", HEADER_NONE, PILL_DONE, NULL, NULL);
-    else header_set(&ch.head, ui_clock(), "Chores", HEADER_PILL, PILL_DONE, "house", s);
-    if ((ch.wl.focus_y != (picture ? CH_PIC_FOCUS : CH_FOCUS) - CH_TOP) || ch.wl.row_h != (picture ? LROW_PIC_STEP : LROW_STEP)) {
+    else header_set(&ch.head, ui_clock(), "Chores", HEADER_PILL, PILL_DONE, "list", s);   /* the chore list, as on Home's button */
+    if (ch.wl.row_h != (picture ? LROW_PIC_STEP : LROW_STEP)) {
         ch.wl.row_h = picture ? LROW_PIC_STEP : LROW_STEP;
-        wheel_list_set_focus(&ch.wl, (picture ? CH_PIC_FOCUS : CH_FOCUS) - CH_TOP);
+        ch.wl.focus_y = -1;   /* the line is set again for the new rows, below */
         rows_same = false;
     }
     if (!rows_same) {
@@ -546,6 +551,10 @@ void chores_page_render(const day_plan_t *p, int now_min, bool picture)
             wheel_mark_t marks[DAY_MAX_CHORES];
             int nm = ch.flip ? wheel_list_mark(&ch.wl, marks, DAY_MAX_CHORES) : 0;
             int keep = ch.flip ? wheel_list_current(&ch.wl) : focus;
+            /* the line: where Figma has it when a finished row sits above the one on it; up under the
+             * header when the row on it is the first, so nothing is left empty over it */
+            int32_t line = (keep > 0 ? (picture ? CH_PIC_FOCUS : CH_FOCUS) : (picture ? CH_PIC_FOCUS_TOP : CH_FOCUS_TOP)) - CH_TOP;
+            if (ch.wl.focus_y != line) wheel_list_set_focus(&ch.wl, line);
             wheel_list_clear(&ch.wl);
             for (int i = 0; i < shown; i++) chore_card(&p->chores[sorted[i]], sorted[i], picture);
             wheel_list_focus(&ch.wl, keep, false);
@@ -557,6 +566,17 @@ void chores_page_render(const day_plan_t *p, int now_min, bool picture)
         ch.just = -1;
     }
     ui_show(ch.empty, shown == 0);
+}
+
+int chores_page_next(const day_plan_t *p)
+{
+    if (ch.hold) return -1;   /* one is still ticking in front of the child */
+    uint32_t n = lv_obj_get_child_count(ch.wl.list);
+    for (uint32_t i = (uint32_t)LV_MAX(0, wheel_list_current(&ch.wl)); i < n; i++) {
+        int idx = (int)(intptr_t)lv_obj_get_user_data(lv_obj_get_child(ch.wl.list, (int32_t)i)) - 1;
+        if (idx >= 0 && idx < p->nchores && !p->chores[idx].done) { ch.just = idx; return idx; }
+    }
+    return -1;
 }
 
 void chores_page_visible(bool visible) { (void)visible; }

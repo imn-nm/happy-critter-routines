@@ -47,19 +47,22 @@ body {
 }
 .hw-button {
   position: absolute;
-  /* over the green cap at 1 o'clock */
-  left: 410px;
+  /* the check button: over the green cap at 11 o'clock */
+  left: 98px;
   top: 6px;
   width: 92px;
   height: 64px;
   border: 0;
   background: transparent;
   cursor: pointer;
-  transform: rotate(33deg);
+  transform: rotate(-33deg);
   border-radius: 30px;
 }
 .hw-button:focus-visible { outline: 2px solid var(--accent); }
-.device.pressed #btnShape { transform: translate(-3px, 5px); }
+/* the Home button: the same, mirrored to 1 o'clock */
+.hw-home { left: 410px; transform: rotate(33deg); }
+.device.pressed #btnShape { transform: translate(3px, 5px); }
+.device.pressed-home #btnHomeShape { transform: translate(-3px, 5px); }
 .hint { color: var(--muted); max-width: 520px; text-align: center; margin-top: 18px; }
 kbd { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 

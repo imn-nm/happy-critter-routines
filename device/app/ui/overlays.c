@@ -61,16 +61,18 @@ static void fmt_duration(char *buf, size_t n, int minutes)
 /* The Header: the clock (when `clock`), the title, then a pill or a quiet line. `big`: Header "Title
  * size=Big". The younger child's screens have the Sky (the sun or the moon) instead of the clock,
  * a Big title, and no pill. */
+static const char *ov_sky;   /* the next Big header's Sky picture (NULL: the day's own) */
 static header_t *ov_header_in(header_t *h, lv_obj_t *o, bool clock, const char *title, header_below_t below, pill_tone_t tone,
                               const char *icon, const char *text, bool big)
 {
     header_create(o, h);
     /* the younger child's: no clock; a Big one has the Sky over it and no pill */
     if (ui_picture()) {
-        if (big && clock) header_set_sky(h, ui_sky());
+        if (big && clock) header_set_sky(h, ov_sky ? ov_sky : ui_sky());
         if (big && below == HEADER_PILL) below = HEADER_NONE;
         clock = false;
     }
+    ov_sky = NULL;
     header_set_big(h, big);
     header_set(h, clock ? ui_clock() : NULL, title, below, tone, icon, text);
     return h;
@@ -494,8 +496,9 @@ void schedule_open(const day_plan_t *p, const logic_now_t *n, int now_min, bool 
     /* black behind the title, then the header on top: rows that turn up under it slip out of sight */
     top_fade_create(o, SCHED_FADE_BLACK, SCHED_FADE_CLEAR);
     /* the younger child's is "My day", the title alone (Figma Younger · My day) */
-    if (picture) ov_header(o, false, "My day", HEADER_NONE, PILL_CALM, NULL, NULL);
-    else ov_header(o, true, "Today\xE2\x80\x99s Schedule", HEADER_NONE, PILL_CALM, NULL, NULL);
+    /* the older child's was "Today's Schedule" on two lines, with the rows showing through between
+     * them (audit, 2026-12-02): one name at either age, on one line */
+    ov_header(o, !picture, "My day", HEADER_NONE, PILL_CALM, NULL, NULL);
     /* a grab handle above the clock: the sheet can be pulled down */
     lv_obj_t *grip = ui_box(o);
     lv_obj_set_size(grip, 36, 4);
@@ -644,6 +647,7 @@ void others_refresh(const day_plan_t *p, const logic_now_t *n, int32_t now_s)
         else { fmt_hour(when, sizeof when, t->end); snprintf(from, sizeof from, "From %s", when); }   /* Figma: "From 3:30 pm", from when it was due */
         const char *icon = t->icon[0] ? t->icon : "clock";
         lv_obj_t *card = list_row_create(slot, LROW_CHORE, pic, pic ? picture_icon(icon, t->title) : icon, t->title, from, LROW_END_CHECK, false);
+        if (pic) list_row_set_day(card);   /* the same size as a task's pill on My day (user, 2026-12-02) */
         lv_obj_set_style_bg_color(card, COL(C_TEXT), LV_STATE_PRESSED);
         lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(card, on_other, LV_EVENT_CLICKED, (void *)(intptr_t)n->still[k]);
@@ -664,7 +668,7 @@ void others_open(const day_plan_t *p, const logic_now_t *n, int32_t now_s, overl
     /* Figma: Center rows 12 apart, the first from y 178 (the younger child's from 182); more scroll
      * up under the header */
     bool pic = ui_picture();
-    wheel_list_create(o, &ot.wl, 0, 110, SCREEN_W, SCREEN_H - 110, pic ? 120 : 108, pic ? 108 : 91);
+    wheel_list_create(o, &ot.wl, 0, 110, SCREEN_W, SCREEN_H - 110, pic ? 120 : 108, pic ? 114 : 95);   /* the rows 83 (102) tall, as a task's pill on the line: still 12 apart */
     ot.wl.style = others_style;
     list_fade_create(o, 110);   /* clear by y 178, the first row's top */
     ov_header(o, !ui_picture(), "Other things to finish", HEADER_TEXT, PILL_CALM, NULL, "You can do it!");   /* a list: the younger child's has no Sky */
@@ -777,8 +781,6 @@ void approved_open(const day_reward_t *r, const char *child_name, const char *pe
     lv_obj_align(c.root, LV_ALIGN_TOP_MID, 0, 340);
     ap.note = c.root;
     lv_obj_set_style_opa(ap.note, LV_OPA_TRANSP, 0);
-    lv_obj_t *cue = cue_create(o);
-    cue_set(cue, 0, false);
     fx_at(o, 120, ap_go, pet);
     fx_at(o, AP_BURST, ap_burst, NULL);
     fx_at(o, AP_BURST + 320, ap_title, NULL);
@@ -842,7 +844,7 @@ void denied_open(const day_reward_t *r, const char *note, overlay_cb_t on_shop)
     dx.cost = r->cost;
     dx.copy = ov_line(o, F_BODY_P, C_TEXT_MUTED, "", 252, 220);
     denied_copy(note);
-    ov_hill_button(o, NULL, "Back to shop", on_back_to_shop);
+    ov_hill_button(o, ui_picture() ? "arrow-left" : NULL, "Back to shop", on_back_to_shop);
     ov_header(o, true, "Not this time", HEADER_NONE, PILL_CALM, NULL, NULL);
     auto_close(&denied, 20000);
     overlay_enter_rise(o);
@@ -1029,16 +1031,17 @@ void system_show(sys_screen_t which, const char *detail, overlay_cb_t cb)
         /* Figma "Connection · Loading": the room, a hello, "Just a moment…" */
         lv_obj_t *pet = ov_graphic(o, true);
         pet_set_mood(pet, PET_MOOD_IDLE);
-        hill_t hl;
-        hill_create(o, &hl, NULL);
-        hill_set_text(&hl, "Just a moment\xE2\x80\xA6");
+        /* one line says it: "Just a moment..." at the foot said "Getting your day ready" again (audit, 2026-12-02) */
+        ov_hill_empty(o);
+        ov_sky = "sun";
         ov_header_big(o, true, detail && *detail ? detail : "Hello!", HEADER_TEXT, PILL_CALM, NULL, "Getting your day ready");
     } else if (which == SYS_SCREEN_OFFLINE) {
         /* Figma "Connection · Can't reach the internet" */
         lv_obj_t *pet = ov_graphic(o, true);
         pet_set_mood(pet, PET_MOOD_HAPPY);
         pet_force_clip(pet, PET_CLIP_CURIOUS);
-        ov_hill_button(o, NULL, "Try again", on_retry_hill);
+        ov_hill_button(o, ui_picture() ? "retry" : NULL, "Try again", on_retry_hill);   /* the younger child's buttons lead with a picture */
+        ov_sky = "wifioff";   /* (it showed whatever the day had last: a sun, a school) */
         ov_header_big(o, true, "No internet", HEADER_TEXT, PILL_CALM, NULL, "We can\xE2\x80\x99t connect right now");
     } else if (which == SYS_SCREEN_PAIRING) {
         /* Figma "First start · Pairing": no clock yet, the code in the faint circle */
@@ -1052,7 +1055,8 @@ void system_show(sys_screen_t which, const char *detail, overlay_cb_t cb)
         lv_obj_t *pet = ov_graphic(o, true);
         pet_set_mood(pet, PET_MOOD_HAPPY);
         pet_force_clip(pet, PET_CLIP_CURIOUS);
-        ov_hill_button(o, NULL, "Try again", on_retry_hill);
+        ov_hill_button(o, ui_picture() ? "retry" : NULL, "Try again", on_retry_hill);
+        ov_sky = "alert";
         ov_header_big(o, true, "Oops!", HEADER_TEXT, PILL_CALM, NULL, "Your day didn\xE2\x80\x99t load");
     }
     overlay_enter_rise(o);
@@ -1064,6 +1068,25 @@ void overlays_close_idle(void)
 {
     if (sched) schedule_close();
     if (others) overlay_slide_away(others, -1);
+}
+
+bool overlays_ack(void)
+{
+    lv_obj_t **slots[] = { &approved, &stars, &streak };
+    bool any = false;
+    for (unsigned i = 0; i < sizeof slots / sizeof slots[0]; i++)
+        if (*slots[i]) { overlay_fade_away(*slots[i]); any = true; }
+    return any;
+}
+
+void others_check(void)
+{
+    if (!others || ot.hold) return;
+    lv_obj_t *slot = lv_obj_get_child(ot.wl.list, wheel_list_current(&ot.wl));
+    int task = slot ? (int)(intptr_t)lv_obj_get_user_data(slot) - 1 : -1;
+    if (task < 0) return;
+    ot.just = task;
+    if (ot.cb) ot.cb(task);
 }
 
 bool overlays_any_open(void)

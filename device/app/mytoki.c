@@ -1,6 +1,6 @@
 /*
  * The MyToki child app: owns today's plan and the child's progress, works out which screen
- * applies every quarter second, and turns taps and the 1 o'clock button into actions.
+ * applies every quarter second, and turns taps and the two buttons into actions.
  * Runs unchanged in the simulator and on the ESP32-S3 board.
  */
 #include "mytoki.h"
@@ -283,13 +283,6 @@ static const char *free_prompt(pet_activity_t a)
     case PET_ACT_OUTSIDE: return "Let\xE2\x80\x99s play outside!";
     default: return "Let\xE2\x80\x99s have some fun!";
     }
-}
-
-/* "Piano Practice" -> "Piano practice" for sentences */
-static void sentence(char *dst, size_t n, const char *title)
-{
-    lower(dst, n, title);
-    if (dst[0]) dst[0] = (char)toupper((unsigned char)dst[0]);
 }
 
 static void first_word(char *dst, size_t n, const char *title)
@@ -1126,7 +1119,8 @@ static const char *step_picture(const char *text, const char *task_icon)
     static const struct { const char *w, *icon; } W[] = {
         { "teeth", "toothbrush" }, { "brush", "toothbrush" }, { "toilet", "toilet" }, { "potty", "toilet" },
         { "wash", "soap" }, { "hand", "soap" }, { "face", "soap" }, { "bath", "bath" }, { "shower", "shower" },
-        { "shoe", "shoes" }, { "cleat", "shoes" }, { "boot", "shoes" }, { "sock", "shirt" }, { "pant", "shirt" },
+        { "shoe", "shoes" }, { "cleat", "shoes" }, { "boot", "shoes" }, { "sock", "sock" }, { "pant", "pants" },
+        { "trouser", "pants" }, { "jeans", "pants" }, { "shorts", "pants" },
         { "shirt", "shirt" }, { "dress", "shirt" }, { "pajama", "shirt" }, { "pyjama", "shirt" }, { "clothes", "shirt" },
         { "coat", "shirt" }, { "jacket", "shirt" }, { "bag", "backpack" }, { "backpack", "backpack" },
         { "lunch", "sandwich" }, { "snack", "apple" }, { "water", "water" }, { "bottle", "water" }, { "book", "book" },
@@ -1183,10 +1177,12 @@ static void younger_view(home_view_t *v)
         v->timer_pulse = false;
         const reserve_t *r = &n->reserve;
         if (r->free_reserve || app.state == ST_WAIT_START) {
-            snprintf(v->overdue_text, sizeof v->overdue_text, "Playtime is going away");
-            snprintf(v->worm_icon, sizeof v->worm_icon, "%s", p->nwheel ? wheel_icon_for(p->wheel[0]) : "kite");
+            snprintf(v->overdue_text, sizeof v->overdue_text, app.state == ST_WAIT_START ? "Start now to keep playtime" : "Finish up to keep playtime");
+            snprintf(v->worm_icon, sizeof v->worm_icon, "kite");   /* what it eats: free time's own picture, never one activity's */
         } else if (r->reserve_task >= 0) {
-            snprintf(v->overdue_text, sizeof v->overdue_text, "Less time for %s", p->tasks[r->reserve_task].title);
+            const day_task_t *rt = &p->tasks[r->reserve_task];
+            snprintf(v->overdue_text, sizeof v->overdue_text, "Finish up to keep %s", rt->title);
+            snprintf(v->worm_icon, sizeof v->worm_icon, "%s", rt->icon[0] ? picture_icon(rt->icon, rt->title) : "clock");
         } else {
             snprintf(v->overdue_text, sizeof v->overdue_text, "Almost done?");
         }
@@ -1197,8 +1193,13 @@ static void younger_view(home_view_t *v)
     }
     /* free time with Biscuit: the game pad instead of Next (not while he says a grown-up's free time) */
     bool gift = !strncmp(app.say_key, "free:", 5) && (int32_t)(now_ms() - app.say_until) < 0;
-    if (app.state == ST_FREE && v->tap_ring && !gift) v->bottom = BOTTOM_GAMES;
-    if (v->mid == MID_WHEEL) v->sides = true;
+    (void)gift;   /* (until 2026-12-02 the round game pad and wheel stood here: now he is the button) */
+    /* a note the button answers leads with a picture of what the press starts, not a stopwatch */
+    if (v->card != CARDPOS_NONE && v->card_end == CARD_END_BUTTON && !strcmp(v->card_icon, "timer")) {
+        const day_task_t *st = app.state == ST_DONE && app.done_next >= 0 ? &p->tasks[app.done_next]
+                             : app.state == ST_FREE && n->nupcoming ? &p->tasks[n->upcoming[0]] : t;
+        if (st && st->icon[0]) snprintf(v->card_icon, sizeof v->card_icon, "%s", picture_icon(st->icon, st->title));
+    }
 }
 
 /* 0..1000 of the timer still lit */
@@ -1254,6 +1255,7 @@ static void button_note(home_view_t *v, const char *icon, const char *text)
     snprintf(v->card_icon, sizeof v->card_icon, "%s", icon ? icon : "");
     snprintf(v->card_text, sizeof v->card_text, "%s", text);
     v->card_end = CARD_END_BUTTON;
+    v->cue = true;   /* the arc at the check button: the one sign that a press does something here */
 }
 
 static void build_view(home_view_t *v)
@@ -1289,28 +1291,26 @@ static void build_view(home_view_t *v)
         for (const char *const *w = WIND_DOWN; *w; w++)
             if (strstr(k, *w)) { v->activity = PET_ACT_NONE; v->mood = PET_MOOD_DROWSY; v->wake = true; }   /* his bedroom (Figma Wind down) */
         if (n->paused >= 0) {
-            char low[48];
-            sentence(low, sizeof low, p->tasks[n->paused].title);
             snprintf(buf, sizeof buf, "paused:%s", p->tasks[n->paused].id);
-            char line[48];
-            snprintf(line, sizeof line, "%s after this!", low);
+            char line[64];
+            snprintf(line, sizeof line, "%s after this!", p->tasks[n->paused].title);   /* its name as it is everywhere else */
             say(buf, line, 600000);
         }
         if (n->overdue) {
             late(v);
-            char name[48];
-            sentence(name, sizeof name, t->title);
+            /* what to do, then what it saves (it used to say only what was being lost: "Piano
+             * practice is eating up your free time"; audit, 2026-12-02). The title names the task. */
             const reserve_t *r = &n->reserve;
             if (r->free_reserve) {
-                snprintf(v->overdue_text, sizeof v->overdue_text, "%s is eating up your free time", name);
+                snprintf(v->overdue_text, sizeof v->overdue_text, "Finish up to keep your free time");
                 v->worm_frac = eaten_frac(r);
                 snprintf(v->worm_icon, sizeof v->worm_icon, "kite");
             } else if (r->reserve_task >= 0) {
-                snprintf(v->overdue_text, sizeof v->overdue_text, "%s is taking time from %s", name, p->tasks[r->reserve_task].title);
+                snprintf(v->overdue_text, sizeof v->overdue_text, "Finish up to keep time for %s", p->tasks[r->reserve_task].title);
                 v->worm_frac = eaten_frac(r);
                 snprintf(v->worm_icon, sizeof v->worm_icon, "%s", p->tasks[r->reserve_task].icon[0] ? p->tasks[r->reserve_task].icon : "clock");
             } else {
-                snprintf(v->overdue_text, sizeof v->overdue_text, "%s is taking a little longer today", name);
+                snprintf(v->overdue_text, sizeof v->overdue_text, "%s is taking a little longer today", t->title);
                 v->worm_frac = 1000;
             }
         } else {
@@ -1351,7 +1351,7 @@ static void build_view(home_view_t *v)
             button_note(v, "check", "All done!");
             v->cue = true;
         }
-        if (t->nsteps && steps_all(app.focus)) v->cue = true;   /* the button at 1 o'clock lights up */
+        if (t->nsteps && steps_all(app.focus)) v->cue = true;   /* the arc at the check button lights up */
         next_from(v, -1);
         if (n->overdue) { v->bottom = BOTTOM_NONE; v->dots = false; }   /* Figma Task · Running late: the sentence takes the foot */
         /* Figma: his greeting at wake-up and dinner only, as the task starts */
@@ -1401,13 +1401,13 @@ static void build_view(home_view_t *v)
             /* the wait is eating the day the way running late does */
             late(v);
             v->late_chip = false;
-            snprintf(v->overdue_text, sizeof v->overdue_text, "Waiting is eating up your free time");
+            snprintf(v->overdue_text, sizeof v->overdue_text, "Start now to keep your free time");
             v->worm_frac = eaten_frac(r);
             snprintf(v->worm_icon, sizeof v->worm_icon, "kite");
         } else if (!r->free_reserve && r->reserve_task >= 0) {
             late(v);
             v->late_chip = false;
-            snprintf(v->overdue_text, sizeof v->overdue_text, "Waiting is taking time from %s", p->tasks[r->reserve_task].title);
+            snprintf(v->overdue_text, sizeof v->overdue_text, "Start now to keep time for %s", p->tasks[r->reserve_task].title);
             v->worm_frac = eaten_frac(r);
             snprintf(v->worm_icon, sizeof v->worm_icon, "%s", p->tasks[r->reserve_task].icon[0] ? p->tasks[r->reserve_task].icon : "clock");
         }
@@ -1486,6 +1486,8 @@ static void build_view(home_view_t *v)
              * under it */
             quiet = true;
             v->title[0] = 0;
+            v->clock_line[0] = 0;   /* the wheel is the screen: the time left over it, Games under it, nothing else (audit, 2026-12-02) */
+            v->sides = false;
             v->mid = MID_WHEEL;
             v->bottom = BOTTOM_GAMES;
             v->dots = false;
@@ -1500,10 +1502,10 @@ static void build_view(home_view_t *v)
             v->tap_ring = can_play;   /* the lime ring pulses round him: a tap opens the games */
             /* and back to the wheel when there's time for it (after a spin, or the button brought
              * him home): Next over a small Spin button; the younger child's, a round wheel by Games */
-            if (total > WHEEL_MIN_S) {
-                v->spin = true;
-                if (!p->child.picture) v->bottom = BOTTOM_SPIN;
-            }
+            /* no buttons under him (user, 2026-12-02: "it should be understood that you can tap on the
+             * rabbit"): the sparkles round him say so, Next stays on the hill, and the wheel's button is
+             * among the games */
+            (void)gift;
         }
         if (nx && logic_can_pull(p, n->upcoming[0], app.now_s) && v->card == CARDPOS_NONE && !quiet && can_play) {
             snprintf(buf, sizeof buf, "Press to start %s", nx->title);
@@ -1515,7 +1517,7 @@ static void build_view(home_view_t *v)
         snprintf(v->icon, sizeof v->icon, "clock");
         snprintf(v->title, sizeof v->title, "Time to relax");
         snprintf(v->status, sizeof v->status, "Nothing to do right now");
-        v->mood = n->drowsy ? PET_MOOD_DROWSY : PET_MOOD_HAPPY;
+        v->mood = PET_MOOD_HAPPY;   /* awake: with nothing on he used to nod off from 40 min before bed, which read as "gone to sleep" at dinner time */
         next_from(v, -1);
         break;
     case ST_ALARM: {
@@ -1528,7 +1530,7 @@ static void build_view(home_view_t *v)
         v->mood = PET_MOOD_DROWSY;
         v->wake = true;
         v->sides = v->dots = false;
-        v->cue = true;   /* the button at 1 o'clock says I'm up */
+        v->cue = true;   /* the check button says I'm up */
         break;
     }
     case ST_SNOOZE: {
@@ -1636,7 +1638,7 @@ static void build_view(home_view_t *v)
         bool rest = app.state == ST_REST, all = app.state == ST_ALL_DONE;
         snprintf(v->icon, sizeof v->icon, rest ? "house" : all ? "party" : "sun");
         snprintf(v->title, sizeof v->title, rest ? "Cozy rest day" : all ? "All done!" : "A free day!");
-        snprintf(v->status, sizeof v->status, rest ? "No plans today" : all ? "Nice work" : "Nothing planned today");
+        snprintf(v->status, sizeof v->status, rest ? "No plans today" : all ? "" : "Nothing planned today");   /* all done: "You did it!" is his to say, once */
         v->title_big = true;
         v->mood = all ? PET_MOOD_EXCITED : PET_MOOD_HAPPY;
         v->activity = rest ? PET_ACT_READING : all ? PET_ACT_NONE : PET_ACT_OUTSIDE;
@@ -1839,13 +1841,25 @@ static void tick(lv_timer_t *timer)
         if (!app.fetching && (int32_t)(now_ms() - app.retry_at) >= 0) on_retry(0);
         return;
     }
-    /* the clock jumped back (a simulator jump, or a correction): the morning starts over */
+    /* the clock jumped back (a simulator jump, or a correction). A moment already answered comes
+     * round again only if the clock is now before it: back before wake-up, the morning starts over;
+     * back before school ends, Welcome home is still to come. A correction of a few minutes after
+     * "I'm up" must not ring the alarm a second time (it did: any jump over a minute started the
+     * morning over, whatever the time; untouched-day checks, 2026-12-02). */
     if (app.now_s < app.last_now_s - 60) {
-        app.alarm_ack = app.welcome_ack = false;
-        app.snoozes = 0;
-        app.snooze_until = 0;
-        app.imup_until = 0;
-        save_progress();
+        bool changed = false;
+        if (app.now_s < (int32_t)app.now.wake * 60 && (app.alarm_ack || app.snoozes || app.snooze_until || app.imup_until)) {
+            app.alarm_ack = false;
+            app.snoozes = 0;
+            app.snooze_until = 0;
+            app.imup_until = 0;
+            changed = true;
+        }
+        if (app.welcome_ack && app.school_task >= 0 && app.now_s < (int32_t)app.plan->tasks[app.school_task].end * 60) {
+            app.welcome_ack = false;
+            changed = true;
+        }
+        if (changed) save_progress();
     }
     app.last_now_s = app.now_s;
     /* the battery: a nudge at 10% and again at 5%, gone as soon as it's on the dock */
@@ -2042,6 +2056,12 @@ void mytoki_start(void)
     lv_obj_set_style_bg_color(lv_layer_bottom(), COL(C_INK), 0);
     lv_obj_set_style_bg_opa(lv_layer_bottom(), LV_OPA_COVER, 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+    /* The top layer, where every overlay lives, must never scroll either. It could: a finger dragged
+     * on an overlay passed its scroll up to the layer, which then sat half a screen down, and the
+     * next overlay (the games, My buddy) opened with its top in the middle of the display and Home
+     * showing above it (seen on the boards since 2026-10-20; Amira's, 2026-12-02). */
+    lv_obj_remove_flag(lv_layer_top(), LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_scroll_to(lv_layer_top(), 0, 0, LV_ANIM_OFF);
 
     app.carousel = ui_box(scr);
     lv_obj_set_size(app.carousel, SCREEN_W, SCREEN_H);
@@ -2340,27 +2360,61 @@ void mytoki_motion(float ax, float ay, float az)
     screen_watch();
 }
 
-void mytoki_button(void)
+/* What either button does first, whatever it is for: quiet "Ring MyToki now", light a dark screen,
+ * put the pull-down away. True when that was all the press did. */
+static bool button_first(void)
 {
     app.touch_ms = now_ms();
-    /* the button quiets "Ring MyToki now" (dark screen or not), and does nothing else */
-    if (app.pinging) { ping_stop(); screen_wake(); tick(NULL); return; }
-    if (app.screen_off) { screen_wake(); return; }   /* a press on a dark screen only lights it */
-    if (controls_is_open()) { controls_close(); return; }   /* the pull-down goes back up, nothing else */
-    if (!app.have_plan) return;
-    /* away from Home (another page, something over the day, Playtime): the button brings the child
-     * home to the pet, and does nothing else. In a game it is the way out, back to the games (Biscuit
-     * says keeps it mid-round: "Button" is part of the game). */
-    if (play_in_game()) { play_button(); return; }
-    if (app.page != 1 || overlays_any_open() || play_is_open()) {
-        if (play_is_open()) play_close();
-        overlays_close_all();
-        go_page(1, true);
-        if (app.state == ST_FREE) { app.free_pet_view = true; app.pet_view_at = 0; }
-        hal_play(HAL_SOUND_TICK);
-        tick(NULL);
+    /* a button quiets "Ring MyToki now" (dark screen or not), and does nothing else */
+    if (app.pinging) { ping_stop(); screen_wake(); tick(NULL); return true; }
+    if (app.screen_off) { screen_wake(); return true; }   /* a press on a dark screen only lights it */
+    if (controls_is_open()) { controls_close(); return true; }   /* the pull-down goes back up, nothing else */
+    return !app.have_plan;
+}
+
+/* The Home button: back to the Home screen from anywhere, and nothing else. On Home already it does
+ * nothing (in free time, from the wheel, it goes to Biscuit's room, which is Home there). */
+void mytoki_button_home(void)
+{
+    if (button_first()) return;
+    bool away = app.page != 1 || overlays_any_open() || play_is_open();
+    bool to_room = app.state == ST_FREE && !app.free_pet_view;
+    if (!away && !to_room) return;
+    if (play_is_open()) play_close();
+    overlays_close_all();
+    go_page(1, true);
+    if (app.state == ST_FREE) { app.free_pet_view = true; app.pet_view_at = 0; }
+    hal_play(HAL_SOUND_TICK);
+    tick(NULL);
+}
+
+/* One button for both jobs (a handheld without a check button): Home when there is somewhere to come
+ * home from, check otherwise. */
+void mytoki_button_single(void)
+{
+    bool away = app.have_plan && !app.screen_off && !app.pinging && !controls_is_open()
+             && (app.page != 1 || overlays_any_open() || play_is_open() || (app.state == ST_FREE && !app.free_pet_view));
+    if (away) mytoki_button_home();
+    else mytoki_button();
+}
+
+/* The check button: "I did it", for what is in front of the child. It never leaves a screen. */
+void mytoki_button(void)
+{
+    if (button_first()) return;
+    /* Playtime: it plays the game on a start card and answers "See you later"; nothing in a game */
+    if (play_is_open()) { play_button(); return; }
+    /* a celebration that waits for it ("Press to go on") */
+    if (overlays_ack()) { hal_play(HAL_SOUND_TICK); tick(NULL); return; }
+    /* a list in front: it ticks the row on the line */
+    if (others_is_open()) { others_check(); return; }
+    if (overlays_any_open()) return;   /* a message or the day's sheet: nothing there to check */
+    if (app.page == 2) {
+        int c = chores_page_next(app.plan);
+        if (c >= 0) on_chore(c);
         return;
     }
+    if (app.page != 1) return;         /* the shop: asking is a tap on a price */
     const int f = app.focus;
     switch (app.state) {
     case ST_TASK: {
@@ -2404,7 +2458,15 @@ void mytoki_button(void)
     }
     case ST_DONE: {
         /* a press before the ring is gone: the next task starts now, the ones behind it move up */
-        if (app.done_next < 0 || !logic_can_pull(app.plan, app.done_next, app.now_s)) return;
+        /* nothing is offered: a second press while he cheers takes the Done back (pressed by
+         * accident: Noora ended her dinner that way, 2026-12-02). The task isn't marked done until the
+         * cheer is over, so nothing has been sent. */
+        if (app.done_next < 0 || !logic_can_pull(app.plan, app.done_next, app.now_s)) {
+            app.done_task = -1;
+            app.done_next = -1;
+            hal_play(HAL_SOUND_TICK);
+            break;
+        }
         int nx = app.done_next;
         char id[40];
         snprintf(id, sizeof id, "%s", app.plan->tasks[nx].id);
@@ -2416,15 +2478,6 @@ void mytoki_button(void)
         hal_play(HAL_SOUND_START);
         break;
     }
-    case ST_FREE:
-        /* free time: the button goes home, to Biscuit's room (from the wheel, or another page);
-         * it no longer starts the next task early */
-        if (app.free_pet_view && app.page == 1) return;
-        app.free_pet_view = true;
-        app.pet_view_at = 0;
-        go_page(1, true);
-        hal_play(HAL_SOUND_TICK);
-        break;
     case ST_EVENT_PREP: {
         day_task_t *t = &app.plan->tasks[f];
         if (!t->nsteps || steps_all(f)) return;
@@ -2445,7 +2498,7 @@ void mytoki_button(void)
         hal_play(HAL_SOUND_TICK);
         break;
     default:
-        return; /* no arc at 1 o'clock: the button does nothing */
+        return; /* no arc at the check button: nothing to check (free time: Biscuit's room is the Home button's) */
     }
     tick(NULL);
 }

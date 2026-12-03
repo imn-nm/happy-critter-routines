@@ -358,8 +358,17 @@
       ex.sim_button();
     };
     $('hwButton').addEventListener('click', press);
+    // the Home button (1 o'clock): back to the Home screen from anywhere
+    const pressHome = () => {
+      $('device').classList.add('pressed-home');
+      setTimeout(() => $('device').classList.remove('pressed-home'), 140);
+      ex.sim_button_home();
+    };
+    $('hwHome').addEventListener('click', pressHome);
     window.addEventListener('keydown', (e) => {
-      if ((e.code === 'Space' || e.code === 'Enter') && !/INPUT|SELECT|BUTTON/.test(document.activeElement.tagName)) { e.preventDefault(); press(); }
+      if (/INPUT|SELECT|BUTTON/.test(document.activeElement.tagName)) return;
+      if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); press(); }
+      else if (e.code === 'KeyH' || e.code === 'Escape') { e.preventDefault(); pressHome(); }
     });
 
     // the accelerometer: the tilt pad (or the arrow keys), Shake and Knock, pushed at 50 Hz
@@ -411,10 +420,12 @@
     }, 20);
     showTilt();
 
-    // the green cap at 1 o'clock: an arc on the rim
+    // the cream Home cap at 1 o'clock (a0..a1) and the green check cap at 11 o'clock (b0..b1): arcs on the rim
     const a0 = (-90 + 22) * Math.PI / 180, a1 = (-90 + 44) * Math.PI / 180, r0 = 270, r1 = 302;
     const P = (r, a) => `${300 + r * Math.cos(a)} ${300 + r * Math.sin(a)}`;
-    $('btnShape').setAttribute('d', `M${P(r0, a0)} A${r0} ${r0} 0 0 1 ${P(r0, a1)} L${P(r1, a1)} A${r1} ${r1} 0 0 0 ${P(r1, a0)} Z`);
+    $('btnHomeShape').setAttribute('d', `M${P(r0, a0)} A${r0} ${r0} 0 0 1 ${P(r0, a1)} L${P(r1, a1)} A${r1} ${r1} 0 0 0 ${P(r1, a0)} Z`);
+    const b0 = (-90 - 44) * Math.PI / 180, b1 = (-90 - 22) * Math.PI / 180;
+    $('btnShape').setAttribute('d', `M${P(r0, b0)} A${r0} ${r0} 0 0 1 ${P(r0, b1)} L${P(r1, b1)} A${r1} ${r1} 0 0 0 ${P(r1, b0)} Z`);
   }
 
   wire();

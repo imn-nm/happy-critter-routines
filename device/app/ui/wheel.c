@@ -62,18 +62,6 @@ const char *wheel_icon_for(const char *o)
     return "sparkles";
 }
 
-/* "Time to build!" */
-static const char *invitation_for(const char *o)
-{
-    if (has(o, "draw") || has(o, "paint") || has(o, "colo")) return "Time to draw!";
-    if (has(o, "lego") || has(o, "build") || has(o, "block")) return "Time to build!";
-    if (has(o, "read") || has(o, "book") || has(o, "story")) return "Time for a story!";
-    if (has(o, "outside") || has(o, "garden") || has(o, "park")) return "Let\xE2\x80\x99s go outside!";
-    if (has(o, "puzzle")) return "Puzzle time!";
-    if (has(o, "danc") || has(o, "music") || has(o, "sing")) return "Let\xE2\x80\x99s dance!";
-    return "Let\xE2\x80\x99s do it!";
-}
-
 /* The slice under the pointer, given how far the wheel has turned. */
 static int under_pointer(const wheel_t *w)
 {
@@ -220,8 +208,9 @@ static void show_result(wheel_t *w)
     ui_set_text(w->card_name, name);
     ui_label_fit(w->card_name, F_DISPLAY, F_ITEM, 240, 1);
     lv_obj_set_style_text_line_space(w->card_name, 0, 0);
-    lv_obj_set_height(w->card_name, lv_font_get_line_height(F_DISPLAY));   /* one line: the invitation is under it */
-    ui_set_text(w->card_line, invitation_for(opt));
+    lv_obj_set_height(w->card_name, lv_font_get_line_height(F_DISPLAY));   /* one line */
+    /* "Draw!" says it; "Time to draw!" under it said it again (audit, 2026-12-02) */
+    ui_show(w->card_line, false);
 }
 
 static void flash_exec(void *var, int32_t v) { (void)v; lv_obj_invalidate(var); }
@@ -317,8 +306,9 @@ lv_obj_t *wheel_create(lv_obj_t *parent, wheel_result_cb_t cb)
     lv_obj_add_event_cb(w->hub, on_hub, LV_EVENT_CLICKED, obj);
     w->hub_label = ui_label(w->hub, F_BUTTON, C_NAVY, "Spin");
     lv_obj_center(w->hub_label);
-    w->hub_go = ui_icon(w->hub, "go", 36, C_NAVY);
-    ui_icon_px(w->hub_go, "go", 34);
+    /* the younger child's hub: the spin arrows (the same as Spin again), not a play triangle */
+    w->hub_go = ui_icon(w->hub, "retry", 36, C_NAVY);
+    ui_icon_px(w->hub_go, "retry", 40);
     lv_obj_center(w->hub_go);
 
     /* the result (Figma "Free time · Spin result"): the faint circle, the activity's icon in its
@@ -331,18 +321,18 @@ lv_obj_t *wheel_create(lv_obj_t *parent, wheel_result_cb_t cb)
     lv_obj_set_style_border_color(w->card, COL(C_FAINT), 0);
     lv_obj_set_style_border_opa(w->card, LV_OPA_COVER, 0);
     w->card_icon = ui_icon(w->card, "brick", 48, C_SYSTEM);
-    lv_obj_align(w->card_icon, LV_ALIGN_TOP_MID, 0, 46);
+    lv_obj_align(w->card_icon, LV_ALIGN_TOP_MID, 0, 58);
     w->card_name = ui_label(w->card, F_DISPLAY, C_TEXT, "");
     lv_obj_set_size(w->card_name, 240, lv_font_get_line_height(F_DISPLAY));
     lv_obj_set_style_text_align(w->card_name, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_long_mode(w->card_name, LV_LABEL_LONG_DOT);
-    lv_obj_align(w->card_name, LV_ALIGN_TOP_MID, 0, 102);
+    lv_obj_align(w->card_name, LV_ALIGN_TOP_MID, 0, 118);
     w->card_line = ui_label(w->card, F_BODY_P, C_TEXT_MUTED, "");
     lv_obj_set_width(w->card_line, 240);
     lv_obj_set_style_text_align(w->card_line, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(w->card_line, LV_ALIGN_TOP_MID, 0, 146);
     w->again = button_create(w->card, BTN_TERTIARY, false, "retry", "Spin again");
-    lv_obj_align(w->again, LV_ALIGN_TOP_MID, 0, 188);
+    lv_obj_align(w->again, LV_ALIGN_TOP_MID, 0, 178);
     lv_obj_add_event_cb(w->again, on_again, LV_EVENT_CLICKED, obj);
     /* the younger child's Spin again: the arrows alone, 54 px, in a 102 x 74 target (Figma at y 260) */
     w->again_pic = ui_box(w->card);
