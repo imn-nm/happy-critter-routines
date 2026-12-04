@@ -2457,7 +2457,7 @@ void mytoki_button_single(void)
 void mytoki_button(void)
 {
     if (button_first()) return;
-    /* Playtime: it plays the game on a start card and answers "See you later"; nothing in a game */
+    /* Playtime: it answers "See you later"; nothing in a game */
     if (play_is_open()) { play_button(); return; }
     /* a celebration that waits for it ("Press to go on") */
     if (overlays_ack()) { hal_play(HAL_SOUND_TICK); tick(NULL); return; }

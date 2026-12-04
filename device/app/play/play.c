@@ -76,8 +76,6 @@ static struct {
     bool standalone;            /* opened by a long tap on the pet, not from Playtime */
     int editor_page;            /* My pet: EP_BUDDY .. EP_NECK */
     lv_obj_t *editor;           /* My pet's choices, arrows, dots and note */
-    lv_obj_t *card;             /* the younger child's start card: the game's picture to tap */
-    int card_game;              /* which circle it starts, or -1 */
     char choice_text[32];       /* what is chosen on the page ("Party hat", "Nothing on") */
     play_character_cb_t on_character;
     header_t head;
@@ -171,15 +169,14 @@ static void set_header(const char *icon, const char *title)
         header_set(&pl.head, young ? NULL : ui_clock(), head_title, HEADER_NONE, PILL_CALM, NULL, NULL);
         return;
     }
-    /* the younger child's menu: the Sky alone; its start card: the Sky and the game's name, Big (Figma
-     * Younger · Playtime · Games, Games · Bath time); in a game, as the older child's */
+    /* the younger child's menu: nothing at the top (the kite there was hard to read; user,
+     * 2026-12-02): the games fill the screen and the ring round them shows the play time. In a
+     * game, as the older child's */
     if (young && !pl.in_game) {
-        /* the menu has no top picture any more (the kite there was hard to read; user, 2026-12-02):
-         * the games fill the screen and the ring round them shows the play time. The start card keeps it. */
-        header_set_sky(&pl.head, pl.card_game >= 0 ? ui_sky() : NULL);
+        header_set_sky(&pl.head, NULL);
         header_set_sky_tone(&pl.head, 0);
-        header_set_big(&pl.head, pl.card_game >= 0);
-        header_set(&pl.head, NULL, pl.card_game >= 0 ? head_title : NULL, HEADER_NONE, PILL_DONE, NULL, NULL);
+        header_set_big(&pl.head, false);
+        header_set(&pl.head, NULL, NULL, HEADER_NONE, PILL_DONE, NULL, NULL);
         return;
     }
     header_set_sky(&pl.head, NULL);
@@ -560,60 +557,16 @@ static void game_shown(const char *title)
     hal_play(HAL_SOUND_TICK);
 }
 
+/* A tap on a game plays it, for both children. (The younger child's used to open a card first, with
+ * the game's name and picture to tap again: one tap too many; user, 2026-12-04.) */
 static void start_game(int i);
-static void on_card(lv_event_t *e) { (void)e; if (pl.card_game >= 0) start_game(pl.card_game); }
-
-/* The younger child's start card (Figma Younger · Games · Bath time): the Sky, the game's name, its
- * picture in a 132 circle with a lime ring to tap, and what comes next on the hill. */
-static void show_card(int i)
-{
-    pl.card_game = i;
-    ui_show(pl.menu, false);
-    if (!pl.card) {
-        pl.card = ui_box(pl.root);
-        lv_obj_set_size(pl.card, SCREEN_W, SCREEN_H);
-        lv_obj_t *c = ui_box(pl.card);
-        lv_obj_set_size(c, 132, 132);
-        lv_obj_set_pos(c, CENTER - 66, CENTER - 66);
-        ui_style_card(c, C_RAISED, LV_RADIUS_CIRCLE, 0, 0);
-        lv_obj_set_style_border_width(c, 4, 0);
-        lv_obj_set_style_border_color(c, COL(C_ACTION), 0);
-        lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_color(c, COL(C_CHIP), LV_STATE_PRESSED);
-        lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(c, on_card, LV_EVENT_CLICKED, NULL);
-        lv_obj_t *ic = ui_icon(c, "game-bath", 64, C_TEXT);
-        lv_obj_center(ic);
-        hill_t hl;
-        hill_create(pl.card, &hl, NULL);
-        if (pl.next[0]) hill_set_next(&hl, pl.next_icon, pl.next, "");
-        lv_obj_move_to_index(pl.card, lv_obj_get_index(pl.head.root));   /* under the header */
-    }
-    lv_obj_t *c = lv_obj_get_child(pl.card, 0);
-    const char *icon = GAME_CIRCLES[i].classic ? CLASSIC[GAME_CIRCLES[i].id].icon : MENU[GAME_CIRCLES[i].id].icon;
-    ui_icon_px(lv_obj_get_child(c, 0), icon, 64);
-    lv_obj_center(lv_obj_get_child(c, 0));
-    ui_show(pl.card, true);
-    ui_show(pl.timer, false);
-    char t[40];
-    if (GAME_CIRCLES[i].classic) snprintf(t, sizeof t, "%s", CLASSIC[GAME_CIRCLES[i].id].title);
-    else named(t, sizeof t, MENU[GAME_CIRCLES[i].id].title);
-    set_header(NULL, t);
-    fx_spring(c, 0);
-    hal_play(HAL_SOUND_TICK);
-}
-
 static void on_game_circle(lv_event_t *e)
 {
-    int i = (int)(intptr_t)lv_event_get_user_data(e);
-    if (ui_picture()) { show_card(i); return; }
-    start_game(i);
+    start_game((int)(intptr_t)lv_event_get_user_data(e));
 }
 
 static void start_game(int i)
 {
-    pl.card_game = -1;
-    if (pl.card) ui_show(pl.card, false);
     ui_show(pl.timer, true);
     if (GAME_CIRCLES[i].classic) {
         classic_id_t g = (classic_id_t)GAME_CIRCLES[i].id;
@@ -631,43 +584,22 @@ static void start_game(int i)
     game_shown(t);
 }
 
-/* A game's circle: the raised disc with a hairline rim, the game's picture in lime and, under it
- * inside the circle, its short name in small type (picture view: a bigger picture alone). */
-/* The younger child's games (redesigned 2026-12-02; the user: "old school with bad graphics and
- * layout"): four dark discs set like a clover round the wheel's button, each game in its own colour
- * (a thin ring and its picture), its name inside under the picture. Dark ground, colour only in the
- * lines: the old ones were flat blue discs in a square with the names loose between them. */
-#define YG_D 146
-#define YG_R 121              /* how far each disc's middle is from the middle of the screen */
-static const struct { int8_t dx, dy; uint32_t color; } YG[4] = {
-    { 0, -1, 0x7CC4FF },      /* Bath: water blue, at the top */
-    { 1, 0, 0xF7945A },       /* Carrots: carrot orange, at the right */
-    { -1, 0, 0xEAB5DE },      /* Bubbles: soap pink, at the left */
-    { 0, 1, 0x65CDAA },       /* Roll home: grass mint, at the bottom */
+/* A game's circle: the raised disc with a hairline rim, the game's picture and, under it inside the
+ * circle, its short name. The older child's are all lime on a chip rim. The younger child's are the
+ * same nine in the same places (until 2026-12-04 they had four big ones only; the user asked for
+ * the rest: pairs, the trail, the bricks and so on), each game in its own colour, a thin ring and
+ * its picture: dark ground, colour only in the lines. */
+static const uint32_t GAME_COLOR[] = {
+    0x7CC4FF,   /* Bath: water blue */
+    0xF7945A,   /* Carrots: carrot orange */
+    0xEAB5DE,   /* Bubbles: soap pink */
+    0x65CDAA,   /* Roll home: grass mint */
+    0xF5C84B,   /* Trail: amber */
+    0xA89AF0,   /* Maze: lavender */
+    0xF0806A,   /* Bricks: coral */
+    0x6FD3E3,   /* Pairs: sky */
+    0xDCEF70,   /* Drop: lime */
 };
-static void game_circle_young(int i)
-{
-    int32_t cx = CENTER + YG[i].dx * YG_R, cy = CENTER + YG[i].dy * YG_R;
-    lv_obj_t *c = ui_box(pl.menu);
-    lv_obj_set_size(c, YG_D, YG_D);
-    lv_obj_set_pos(c, cx - YG_D / 2, cy - YG_D / 2);
-    ui_style_card(c, C_RAISED, LV_RADIUS_CIRCLE, 0, 0);
-    lv_obj_set_style_border_width(c, 3, 0);
-    lv_obj_set_style_border_color(c, lv_color_mix(lv_color_hex(YG[i].color), COL(C_RAISED), 150), 0);
-    lv_obj_set_style_border_opa(c, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(c, COL(C_CHIP), LV_STATE_PRESSED);
-    lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(c, on_game_circle, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-    const char *icon = GAME_CIRCLES[i].classic ? CLASSIC[GAME_CIRCLES[i].id].icon : MENU[GAME_CIRCLES[i].id].icon;
-    lv_obj_t *ic = ui_icon(c, icon, 64, YG[i].color);
-    lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 22);
-    lv_obj_add_flag(ic, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_t *l = ui_label(c, &font_pop600_20, C_TEXT, GAME_CIRCLES[i].classic ? CLASSIC[GAME_CIRCLES[i].id].title : GAME_CIRCLES[i].name);
-    lv_obj_set_width(l, YG_D - 24);
-    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(l, LV_ALIGN_TOP_MID, 0, 92);
-    lv_obj_add_flag(l, LV_OBJ_FLAG_EVENT_BUBBLE);
-}
 
 static void game_circle(int i, bool picture)
 {
@@ -678,14 +610,14 @@ static void game_circle(int i, bool picture)
     lv_obj_set_size(c, GC_D, GC_D);
     lv_obj_set_pos(c, cx - GC_D / 2, cy - GC_D / 2);
     ui_style_card(c, C_RAISED, LV_RADIUS_CIRCLE, C_CHIP, LV_OPA_COVER);
-    lv_obj_set_style_border_width(c, 2, 0);
+    lv_obj_set_style_border_width(c, picture ? 3 : 2, 0);
+    if (picture) lv_obj_set_style_border_color(c, lv_color_mix(lv_color_hex(GAME_COLOR[i]), COL(C_RAISED), 150), 0);
     lv_obj_set_style_bg_color(c, COL(C_CHIP), LV_STATE_PRESSED);
     lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(c, on_game_circle, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     const char *icon = GAME_CIRCLES[i].classic ? CLASSIC[GAME_CIRCLES[i].id].icon : MENU[GAME_CIRCLES[i].id].icon;
-    lv_obj_t *ic = ui_icon(c, icon, picture ? 52 : 36, C_LIME);
+    lv_obj_t *ic = ui_icon(c, icon, 36, picture ? GAME_COLOR[i] : C_LIME);
     lv_obj_add_flag(ic, LV_OBJ_FLAG_EVENT_BUBBLE);
-    if (picture) { lv_obj_center(ic); return; }
     /* the name at 20, the smallest a child reads (it was 16): the picture a size down and higher,
      * the name across the circle's wide middle */
     lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 12);
@@ -708,8 +640,6 @@ static void on_back_to_wheel(lv_event_t *e)
 static void open_menu(void)
 {
     buddy_close();
-    pl.card_game = -1;
-    if (pl.card) ui_show(pl.card, false);
     if (pl.timer) ui_show(pl.timer, true);
     classic_stop();
     pl.in_game = false;
@@ -735,13 +665,13 @@ static void open_menu(void)
 
 static void close_sliding(int dir);
 
-/* The Home button, one step at a time: from a game, a game's start card or My buddy (opened from
+/* The Home button, one step at a time: from a game or My buddy (opened from
  * the games) it is the games again, and only from the games is it Home (user, 2026-12-04: there
  * was no way back to all the games without going Home). False: nothing to step back to here. */
 bool play_back(void)
 {
     if (!pl.root || pl.see_you || pl.standalone) return false;
-    if (!pl.in_game && !pl.buddy && pl.card_game < 0) return false;   /* the games themselves */
+    if (!pl.in_game && !pl.buddy) return false;   /* the games themselves */
     open_menu();
     return true;
 }
@@ -759,7 +689,6 @@ static bool on_swipe(lv_obj_t *owner, int dir, lv_point_t start, void *user, boo
     if (dir == SWIPE_UP && !pl.in_game && !pl.see_you && !pl.buddy) return false;   /* a flick up isn't a way out */
     if (pl.in_game && !pl.see_you) return false;   /* a game is left only by the button */
     if (!commit) return true;
-    if (pl.card_game >= 0 && dir == SWIPE_RIGHT) { open_menu(); return true; }   /* the start card: back to the games */
     /* My pet: left for Dress up, right back to My buddy; right from My buddy leaves it */
     if (pl.buddy && !pl.see_you) {
         if (dir == SWIPE_LEFT) { if (pl.editor_page < EP_COUNT - 1) { editor_page(pl.editor_page + 1); hal_play(HAL_SOUND_TICK); } return true; }
@@ -779,8 +708,6 @@ void play_button(void)
     /* the check button answers what Playtime asks, and never leaves: the Home button is the way out
      * of a game, the games and My pet (user, 2026-12-02) */
     if (pl.see_you) { play_close(); return; }
-    if (pl.standalone || pl.buddy) return;   /* My pet: nothing to check there */
-    if (pl.card_game >= 0) { start_game(pl.card_game); return; }   /* the start card: the button plays it */
 }
 
 /* ---------------------------------------------------------------- see you later */
@@ -799,8 +726,7 @@ static void see_you_later(void)
     pl.see_you = true;
     seeyou_at = lv_tick_get();
     lv_obj_clean(pl.root);
-    pl.canvas = pl.bottom = pl.menu = pl.menu_pet = pl.shade_top = pl.shade_low = pl.timer = pl.bar_fill = pl.editor = pl.card = NULL;
-    pl.card_game = -1;
+    pl.canvas = pl.bottom = pl.menu = pl.menu_pet = pl.shade_top = pl.shade_low = pl.timer = pl.bar_fill = pl.editor = NULL;
     pl.buddy_pet = NULL;
     pl.buddy = false;
     pl.head.root = NULL;
@@ -944,16 +870,14 @@ void play_open(int32_t seconds_left, const char *next_title, const char *next_ic
     pl.menu = ui_box(pl.root);
     lv_obj_set_size(pl.menu, SCREEN_W, SCREEN_H);
     bool picture = ui_picture();
-    pl.card_game = -1;
-    if (picture) for (int i = 0; i < 4; i++) game_circle_young(i);   /* Bath, Carrots, Bubbles, Roll home */
-    else for (int i = 0; i < GAME_CIRCLE_COUNT; i++) game_circle(i, picture);
+    for (int i = 0; i < GAME_CIRCLE_COUNT; i++) game_circle(i, picture);
     /* the wheel's round button, back among the games now that Biscuit's room has no buttons of its
-     * own (user, 2026-12-02): under the older child's rows, in the middle of the younger child's four */
+     * own (user, 2026-12-02): under the rows */
     {
-        int32_t d = picture ? 68 : 61;
+        int32_t d = 61;
         lv_obj_t *wb = ui_box(pl.menu);
         lv_obj_set_size(wb, d, d);
-        lv_obj_set_pos(wb, CENTER - d / 2, picture ? CENTER - d / 2 : 402);
+        lv_obj_set_pos(wb, CENTER - d / 2, 402);
         ui_style_card(wb, C_RAISED, LV_RADIUS_CIRCLE, 0, 0);
         lv_obj_set_style_border_width(wb, 3, 0);
         lv_obj_set_style_border_color(wb, COL(C_ACTION), 0);

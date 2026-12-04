@@ -311,6 +311,7 @@ static void bp_draw(stage_t *s)
 #define CC_SCALE 1.0f             /* Biscuit at his own size: at 0.7 his eyes and mouth landed on different pixels from pose to pose and shrank or vanished (user, 2026-12-04) */
 #define CC_W 22                   /* the box cc.x is the left of: Biscuit's middle is cc.x + 11 */
 #define CC_BASKET_Y 43            /* the basket's rim */
+#define CC_BODY 9                 /* how far his back is from his middle */
 #define CC_BASKET_OUT 13          /* the basket's middle, in front of his middle */
 #define CC_RUN 46.0f              /* px/s at a tip's pace... */
 #define CC_CHASE 120.0f           /* ...and after the finger: he keeps up with it */
@@ -434,7 +435,12 @@ static void cc_update(float dt)
         if (c->st == 0) {
             c->y += c->vy * dt / 1000;
             float tx = c->x, ty = c->y + 6;   /* its tip */
-            if (fabsf(tx - bx) <= 7 && ty >= CC_BASKET_Y - 2 && ty <= CC_BASKET_Y + 3) {   /* into the basket */
+            /* caught: into the basket, or onto him behind it (from the basket's far rim to his back).
+             * Only the basket counted until 2026-12-04, and a carrot that came down on him was
+             * missed, standing right under it (user) */
+            float mid = cc.x + CC_W / 2, lo, hi;
+            if (cc.dir < 0) { lo = fminf(bx - 7, mid); hi = mid + CC_BODY; } else { lo = mid - CC_BODY; hi = fmaxf(bx + 7, mid); }
+            if (tx >= lo && tx <= hi && ty >= CC_BASKET_Y - 2 && ty <= CC_BASKET_Y + 3) {
                 gone = true;
                 int n = c->gold ? 3 : 1;
                 cc.score += n;
@@ -482,12 +488,6 @@ static void cc_release(void)
 static void cc_draw(stage_t *s)
 {
     stage_clear(s, PET_GAME_GARDEN);
-    for (int i = 0; i < cc.nc; i++) {
-        const __typeof__(cc.c[0]) *c = &cc.c[i];
-        if (c->st == 1 && c->t > 500 && ((int)(c->t / 90)) % 2) continue;
-        stage_stamp(s, c->gold ? GOLD : CARROT, N(CARROT), (int)lroundf(c->x) - 2, (int)lroundf(c->y), 0);
-        if (c->gold && ((int)(now / 150)) % 2) stage_set(s, (int)lroundf(c->x) + 3, (int)lroundf(c->y) + 1, stage_key('F'));
-    }
     const pose_t *a = actor_pose(&actor, &parts);
     pose_t p;
     bool mirror = cc.dir > 0;   /* side on, facing the way he runs */
@@ -527,6 +527,14 @@ static void cc_draw(stage_t *s)
             int gx = bx - 6 + i + ST_OX, gy = by + j + ST_OY;
             if (gx >= 0 && gy >= 0 && gx < ST_W && gy < ST_H) s->body[gy * ST_W + gx] = stage_key(BASKET[j][i]);
         }
+    /* the carrots last, in front of him and the basket: behind him, one falling past his head could
+     * not be seen (user, 2026-12-04) */
+    for (int i = 0; i < cc.nc; i++) {
+        const __typeof__(cc.c[0]) *c = &cc.c[i];
+        if (c->st == 1 && c->t > 500 && ((int)(c->t / 90)) % 2) continue;
+        stage_stamp(s, c->gold ? GOLD : CARROT, N(CARROT), (int)lroundf(c->x) - 2, (int)lroundf(c->y), 0);
+        if (c->gold && ((int)(now / 150)) % 2) stage_set(s, (int)lroundf(c->x) + 3, (int)lroundf(c->y) + 1, stage_key('F'));
+    }
     parts_draw(&parts, s);
     stage_stamp(s, HUD_CARROT, N(HUD_CARROT), 3, 2, 0);
     char n[12];
