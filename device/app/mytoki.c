@@ -2433,6 +2433,8 @@ void mytoki_button_home(void)
     bool away = app.page != 1 || overlays_any_open() || play_is_open();
     bool to_room = app.state == ST_FREE && !app.free_pet_view;
     if (!away && !to_room) return;
+    /* in a game: back to the games first; the next press is Home */
+    if (play_is_open() && play_back()) { hal_play(HAL_SOUND_TICK); return; }
     if (play_is_open()) play_close();
     overlays_close_all();
     go_page(1, true);

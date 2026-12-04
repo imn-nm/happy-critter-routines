@@ -28,6 +28,9 @@ bool play_in_menu(void);
 /* A game is being played (not the menu, My pet or the goodbye). */
 bool play_in_game(void);
 void play_close(void);
+/* The Home button's step back inside Playtime: a game, its start card or My buddy -> the games.
+ * False when there is nothing to step back to (the games themselves, the goodbye). */
+bool play_back(void);
 /* The screen went off (true) or came back (false): the game holds still in the dark, and carries on
  * level with however MyToki is held when it comes back. Play time keeps counting. */
 void play_set_paused(bool paused);

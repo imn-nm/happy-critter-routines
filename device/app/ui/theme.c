@@ -7,9 +7,12 @@ lv_obj_t *ui_box(lv_obj_t *parent)
 {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
-    /* a box never scrolls, and never hands a drag on to what it sits in (an overlay's box would pass
-     * it to the top layer) */
-    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLL_CHAIN);
+    /* a box never scrolls itself, but it does hand a drag on to what it sits in: a row of a list
+     * that answers a tap (every row of the younger child's My day does) must still turn the list
+     * when the finger starts on it. From 2026-12-02 to 12-04 boxes did not hand drags on, to keep an
+     * overlay's drag from scrolling the top layer, and those rows stopped scrolling (user, Noora's
+     * board); the top layer is kept from scrolling where it is set up instead (mytoki_start). */
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     return o;
 }
 

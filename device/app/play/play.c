@@ -735,6 +735,17 @@ static void open_menu(void)
 
 static void close_sliding(int dir);
 
+/* The Home button, one step at a time: from a game, a game's start card or My buddy (opened from
+ * the games) it is the games again, and only from the games is it Home (user, 2026-12-04: there
+ * was no way back to all the games without going Home). False: nothing to step back to here. */
+bool play_back(void)
+{
+    if (!pl.root || pl.see_you || pl.standalone) return false;
+    if (!pl.in_game && !pl.buddy && pl.card_game < 0) return false;   /* the games themselves */
+    open_menu();
+    return true;
+}
+
 bool play_in_menu(void) { return pl.root && !pl.in_game && !pl.see_you && !pl.buddy && !pl.standalone; }
 bool play_in_game(void) { return pl.root && pl.in_game && !pl.see_you; }
 

@@ -308,10 +308,10 @@ static void bp_draw(stage_t *s)
  * tip runs him too, until the first touch (then it's the finger's game: a tilt measured from the
  * round's start made him wander off after the finger let go, user 2026-10-23). */
 #define ROUND_MS 30000.0f
-#define CC_SCALE 0.7f             /* Biscuit's size here */
+#define CC_SCALE 1.0f             /* Biscuit at his own size: at 0.7 his eyes and mouth landed on different pixels from pose to pose and shrank or vanished (user, 2026-12-04) */
 #define CC_W 22                   /* the box cc.x is the left of: Biscuit's middle is cc.x + 11 */
-#define CC_BASKET_Y 46            /* the basket's rim */
-#define CC_BASKET_OUT 10          /* the basket's middle, in front of his middle */
+#define CC_BASKET_Y 43            /* the basket's rim */
+#define CC_BASKET_OUT 13          /* the basket's middle, in front of his middle */
 #define CC_RUN 46.0f              /* px/s at a tip's pace... */
 #define CC_CHASE 120.0f           /* ...and after the finger: he keeps up with it */
 static const char *const BASKET[] = {
