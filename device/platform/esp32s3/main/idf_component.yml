@@ -3,6 +3,8 @@ dependencies:
   idf: ">=5.5.0"
   waveshare/esp32_s3_touch_amoled_1_75c:
     version: "^3.0.0"
+  chmorgan/esp-libhelix-mp3:   # MP3 decoder for the recorded voice (hal_esp32.c)
+    version: "^1.0.3"
   lvgl/lvgl:
     version: "9.5.0"
     public: true

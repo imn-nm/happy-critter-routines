@@ -16,14 +16,18 @@
 #include "lvgl.h"
 #include "mytoki.h"
 #include "hal_esp32.h"
+#include "hal.h"
+#include <stdio.h>
 
 static const char *TAG = "mytoki";
 
 /* Rows per draw buffer (two of them, ~60 KB each). They live in internal RAM so the SPI driver
  * sends them straight to the panel: from PSRAM it needs 64-byte aligned chunks, which 466 px rows
  * never are, and copies each into a fresh internal buffer that soon can't be found. Bigger is
- * faster (LVGL redoes its bookkeeping for every strip): 64 rows draw a full frame in 8 strips. */
-#define DRAW_ROWS 64
+ * faster (LVGL redoes its bookkeeping for every strip): 60 rows draw a full frame in 8 strips, as
+ * 64 did, for 7 KB less of the internal RAM the Wi-Fi was short of at start ("Allocate MAC register
+ * memory fail", 2026-12-04). An even number: the panel takes strips that start on an even row. */
+#define DRAW_ROWS 60
 
 /* The CO5300 takes areas that start on an even pixel and end on an odd one. */
 static void round_area(lv_event_t *e)
@@ -69,6 +73,17 @@ static lv_display_t *display_start(void)
     if (bsp_display_new(&panel_cfg, &panel, &io) != ESP_OK) return NULL;
     hal_esp32_set_panel_io(io);
 
+    int draw_buffers = CONFIG_MYTOKI_DRAW_BUFFERS, draw_rows = DRAW_ROWS;
+#ifdef CONFIG_MYTOKI_BENCH
+    /* on the bench the kept value "draw" ("2x32": two buffers of 32 rows) tries another set-up
+     * without a new build */
+    char kept[16];
+    if (hal_store_get("draw", kept, sizeof kept)) {
+        int b = 0, r = 0;
+        if (sscanf(kept, "%dx%d", &b, &r) == 2 && b >= 1 && b <= 2 && r >= 8 && r <= 128) { draw_buffers = b; draw_rows = r; }
+    }
+    ESP_LOGW(TAG, "bench draw buffers: %d of %d rows", draw_buffers, draw_rows);
+#endif
     esp_lv_adapter_display_config_t disp_cfg = {
         .panel = panel,
         .panel_io = io,
@@ -77,10 +92,10 @@ static lv_display_t *display_start(void)
             .rotation = ESP_LV_ADAPTER_ROTATE_0,
             .hor_res = BSP_LCD_H_RES,
             .ver_res = BSP_LCD_V_RES,
-            .buffer_height = DRAW_ROWS,
+            .buffer_height = draw_rows,
             .use_psram = false,
             .enable_ppa_accel = false,
-            .require_double_buffer = true,
+            .require_double_buffer = draw_buffers > 1,
         },
         .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
     };
@@ -115,10 +130,16 @@ void app_main(void)
         return;
     }
 
+#ifdef CONFIG_MYTOKI_BENCH
+    hal_esp32_bench_mark("display started");
+#endif
     if (bsp_display_lock(-1) == ESP_OK) {
         mytoki_start();
         bsp_display_unlock();
     }
+#ifdef CONFIG_MYTOKI_BENCH
+    hal_esp32_bench_mark("app started");
+#endif
     hal_esp32_start(); /* button, motion, network and sound tasks, then Wi-Fi */
     ESP_LOGI(TAG, "running");
 }

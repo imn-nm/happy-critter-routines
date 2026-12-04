@@ -3,7 +3,7 @@
  * last seen, and connecting a new one. Connecting shows the handheld's token once, with the
  * address it asks, to put into the handheld (for now through its build settings; device/README.md).
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
@@ -11,6 +11,51 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Caption } from "@/components/sheet/SheetParts";
 import { choiceClass } from "@/components/sheet/sheetStyles";
 import { MYTOKI_DEVICE_URL, useMyTokiDevices } from "@/hooks/useMyTokiDevices";
+import { Slider } from "@/components/ui/slider";
+
+/** The level a new MyToki starts at (device/app/mytoki.c VOLUME_START), shown until one is known. */
+const SOUND_START = 34;
+
+/** How loud the MyToki is: set here or on the MyToki's own slider, whichever moved last. */
+const SoundRow = ({ level, onChange }: { level?: number | null; onChange: (level: number) => void }) => {
+  const [value, setValue] = useState(level ?? SOUND_START);
+  // Saved a moment after the last move: arrow keys let go once a step, and saves that overlap can
+  // land out of order, leaving an earlier level as the last word.
+  const pending = useRef<number | null>(null);
+  const timer = useRef<number>();
+  const save = useRef(onChange);
+  save.current = onChange;
+  const flush = () => {
+    window.clearTimeout(timer.current);
+    if (pending.current != null) { const v = pending.current; pending.current = null; save.current(v); }
+  };
+  const commit = (v: number) => {
+    pending.current = v;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, 400);
+  };
+  useEffect(() => flush, []);   // closing the sheet mid-wait still saves
+  // the MyToki's own slider moved (not while a move made here is still on its way)
+  useEffect(() => { if (level != null && pending.current == null) setValue(level); }, [level]);
+  return (
+    <div className="flex flex-col gap-2 rounded-[14px] bg-focus-surface px-3.5 py-3">
+      <div className="flex items-center justify-between">
+        <span id="mytoki-sound" className="text-[15px] font-semibold leading-5 text-focus-text">Sound</span>
+        <span className="text-13 leading-[18px] text-focus-muted">{value === 0 ? "Off" : `${value}%`}</span>
+      </div>
+      <Slider
+        aria-labelledby="mytoki-sound"
+        min={0}
+        max={100}
+        step={1}
+        value={[value]}
+        onValueChange={([v]) => setValue(v)}
+        onValueCommit={([v]) => commit(v)}
+      />
+      <Caption>How loud their MyToki is. They can change it on the MyToki too.</Caption>
+    </div>
+  );
+};
 
 const CopyRow = ({ label, value }: { label: string; value: string }) => {
   const [copied, setCopied] = useState(false);
@@ -36,7 +81,15 @@ const CopyRow = ({ label, value }: { label: string; value: string }) => {
   );
 };
 
-const MyTokiConnect = ({ childId, childName }: { childId: string; childName: string }) => {
+interface MyTokiConnectProps {
+  childId: string;
+  childName: string;
+  /** The child's sound level (children.device_volume) and what saves a new one. */
+  sound?: number | null;
+  onSound?: (level: number) => void;
+}
+
+const MyTokiConnect = ({ childId, childName, sound, onSound }: MyTokiConnectProps) => {
   const { devices, loading, connect, disconnect } = useMyTokiDevices(childId);
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,6 +146,8 @@ const MyTokiConnect = ({ childId, childName }: { childId: string; childName: str
           </AlertDialog>
         </div>
       ))}
+
+      {devices.length > 0 && onSound && <SoundRow level={sound} onChange={onSound} />}
 
       {token ? (
         <div className="flex flex-col gap-3 rounded-[14px] bg-focus-surface p-3.5">

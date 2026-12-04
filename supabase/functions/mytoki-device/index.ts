@@ -217,6 +217,14 @@ async function save(childId: string, ev: DeviceEvent) {
       must(await db.from("children").update({ pet_type: petType, pet_color: resolvePetColour(petType, ev.pet_color) }).eq("id", childId));
       return { saved: ev.type };
     }
+    case "volume": {
+      // the sound slider on the handheld: the app shows where it stands (the stamp of a grown-up's
+      // own choice stays, so the handheld is not told its own level back as news)
+      const level = Math.round(Number(ev.value));
+      if (!(level >= 0 && level <= 100)) return ignored("no level");
+      must(await db.from("children").update({ device_volume: level }).eq("id", childId));
+      return { saved: ev.type };
+    }
     default:
       return ignored(`unknown type ${ev.type}`);
   }

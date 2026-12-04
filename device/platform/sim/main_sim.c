@@ -64,10 +64,13 @@ bool hal_charging(void) { return js_docked() != 0; }   /* the panel's Docked box
 static uint16_t fb[W * H];
 static uint8_t draw_buf[W * 80 * 2];
 static int32_t dirty[4] = { W, H, -1, -1 }; /* x1, y1, x2, y2 */
+static uint32_t drawn_px, drawn_strips;   /* how much it has drawn since the start (snap.mjs "measure") */
 
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
     int32_t w = lv_area_get_width(a);
+    drawn_px += (uint32_t)(w * lv_area_get_height(a));
+    drawn_strips++;
     const uint16_t *src = (const uint16_t *)px;
     for (int32_t y = a->y1; y <= a->y2; y++) memcpy(&fb[y * W + a->x1], &src[(y - a->y1) * w], (size_t)w * 2);
     if (a->x1 < dirty[0]) dirty[0] = a->x1;
@@ -121,6 +124,31 @@ static void touch_read(lv_indev_t *i, lv_indev_data_t *data)
 EXPORT(sim_fb) uint16_t *sim_fb(void) { return fb; }
 EXPORT(sim_dirty) int32_t *sim_dirty(void) { return dirty; }
 EXPORT(sim_clear_dirty) void sim_clear_dirty(void) { dirty[0] = W; dirty[1] = H; dirty[2] = -1; dirty[3] = -1; }
+/* The whole screen drawn again n times, to time how dear a screen is to draw. */
+EXPORT(sim_redraw) void sim_redraw(int32_t n)
+{
+    lv_display_t *d = lv_display_get_default();
+    for (int32_t i = 0; i < n; i++) {
+        lv_obj_invalidate(lv_display_get_screen_active(d));
+        lv_obj_invalidate(lv_display_get_layer_top(d));
+        lv_refr_now(d);
+    }
+}
+/* An object hidden or shown again, by its path of child numbers from the screen ("s.0.1.3") or the
+ * overlays' layer ("t.0"), as the board's bench names them: to time a screen without one part. */
+EXPORT(sim_hide) void sim_hide(const char *path, int32_t hide)
+{
+    lv_obj_t *o = path[0] == 't' ? lv_layer_top() : lv_screen_active();
+    for (const char *c = path + 1; *c == '.';) {
+        int i = (int)strtol(c + 1, (char **)&c, 10);
+        if (i < 0 || i >= (int)lv_obj_get_child_count(o)) return;
+        o = lv_obj_get_child(o, i);
+    }
+    if (hide) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+EXPORT(sim_drawn_px) uint32_t sim_drawn_px(void) { return drawn_px; }
+EXPORT(sim_drawn_strips) uint32_t sim_drawn_strips(void) { return drawn_strips; }
 EXPORT(sim_alloc) void *sim_alloc(int32_t n) { return malloc((size_t)n); }
 EXPORT(sim_free) void sim_free(void *p) { free(p); }
 

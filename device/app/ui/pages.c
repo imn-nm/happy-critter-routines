@@ -85,17 +85,46 @@ static void fill(lv_layer_t *l, int32_t x0, int32_t y0, int32_t x1, int32_t y1, 
     lv_draw_rect(l, &d, &a);
 }
 
-/* The wall: 7 px pinstripes, pink then chip, 14 px apart, at 14 % (only the part being redrawn). */
+/* The wall: 7 px pinstripes, pink then chip, 14 px apart, at 14 %. Nothing but the black screen is
+ * behind them, so they are a solid picture in the colours 14 % of each over black comes to: one
+ * band of the wall, made once and repeated down it. As 67 see-through boxes they were blended
+ * pixel by pixel, and as 67 solid ones they were still 500 draw tasks a frame: 25 ms and 18 ms of
+ * the Rewards page's 63 ms frame on the board (measured 2026-12-04, tools/bench.py). */
+#define WALL_BAND 64
+static lv_image_dsc_t wall_img;
+
+static void wall_make(void)
+{
+    if (wall_img.data) return;
+    uint16_t *px = lv_malloc((size_t)SCREEN_W * WALL_BAND * 2);
+    if (!px) return;
+    const uint16_t pink = lv_color_to_u16(lv_color_mix(COL(C_PINK), COL(C_SCREEN), 36));
+    const uint16_t chip = lv_color_to_u16(lv_color_mix(COL(C_CHIP), COL(C_SCREEN), 36));
+    for (int32_t y = 0; y < WALL_BAND; y++)
+        for (int32_t x = 0; x < SCREEN_W; x++) px[y * SCREEN_W + x] = (x + 1) % 14 < 7 ? pink : chip;   /* the first stripe starts a pixel off the left edge */
+    wall_img.header.magic = LV_IMAGE_HEADER_MAGIC;
+    wall_img.header.cf = LV_COLOR_FORMAT_RGB565;
+    wall_img.header.w = SCREEN_W;
+    wall_img.header.h = WALL_BAND;
+    wall_img.header.stride = SCREEN_W * 2;
+    wall_img.data_size = SCREEN_W * WALL_BAND * 2;
+    wall_img.data = (const uint8_t *)px;
+}
+
 static void wall_draw(lv_event_t *e)
 {
     lv_obj_t *o = lv_event_get_target(e);
     lv_layer_t *l = lv_event_get_layer(e);
     lv_area_t a;
     lv_obj_get_coords(o, &a);
-    for (int32_t x = a.x1 - 1; x < a.x2; x += 14) {
-        fill(l, x, a.y1, x + 6, a.y2, C_PINK, 36, 0);
-        fill(l, x + 7, a.y1, x + 13, a.y2, C_CHIP, 36, 0);
-    }
+    wall_make();
+    if (!wall_img.data) return;
+    lv_draw_image_dsc_t d;
+    lv_draw_image_dsc_init(&d);
+    d.src = &wall_img;
+    d.tile = 1;
+    d.image_area = a;
+    lv_draw_image(l, &d, &a);
 }
 
 /* The awning: a hairline rod, then stripes of lavender and chip, each ending in a scallop, a

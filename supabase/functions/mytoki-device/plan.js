@@ -3638,6 +3638,7 @@ function buildDayPlan({ child, schedule: planned, chores, completions, rewards, 
       next_wake: wakeOn(child, nextDateOf(today), holidays),
       next_alarm: alarmOn(child, nextDateOf(today), holidays),
       alarm_test: alarmTestStamp(child.alarm_test_at),
+      ...child.device_volume != null && child.device_volume_at ? { volume: child.device_volume, volume_set: alarmTestStamp(child.device_volume_at) } : {},
       outfit: child.pet_outfit ?? {},
       ...starNote ? { star_note: clipNote(starNote.body), star_note_id: starNote.id, star_note_stars: starNote.stars ?? 1 } : {}
     },
@@ -4011,4 +4012,4 @@ export {
   resolvePetId,
   toPSTDateString
 };
-export const PLAN_REV = "6352535048";
+export const PLAN_REV = "36f7c96fe4";

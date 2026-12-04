@@ -85,6 +85,26 @@ menu "MyToki"
             For trying MyToki during school hours: the School row is left out of the day it gets,
             so those hours are ordinary time. Set it in the board's own sdkconfig, never for a child.
 
+    config MYTOKI_DRAW_BUFFERS
+        int "Draw buffers (1 or 2)"
+        range 1 2
+        default 2
+        help
+            Each is 64 rows of the screen, about 60 KB of internal RAM, the scarce kind the Wi-Fi,
+            the speaker and the task stacks also need. With two, a strip is drawn while the last
+            one is still on its way to the panel (22 ms for a whole screen at the panel's 40 MHz):
+            on the board the day's sheet drew a frame in 32 ms with two and 67 ms with one
+            (2026-12-04). One leaves 20 KB of internal RAM spare at the worst moment, two about 7.
+
+    config MYTOKI_BENCH
+        bool "Test: measure the board over USB (never for a child)"
+        default n
+        help
+            A test bench on the USB port (device/tools/bench.py): lines sent to the board tap,
+            swipe and press its buttons, set its clock, and "stat" answers how long its frames took
+            and how much memory is free. The screen never sleeps. For a board on a desk with the
+            demo day (no day plan URL), so nothing a test taps reaches a family's real day.
+
     config MYTOKI_IMU
         bool "Motion from the board's QMI8658 (the motion games)"
         default y

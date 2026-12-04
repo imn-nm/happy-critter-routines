@@ -64,6 +64,10 @@ export interface DayPlan {
     /** A grown-up's "Ring MyToki now": when (Pacific "YYYY-MM-DD HH:MM:SS"), "" for never. MyToki rings
      * the morning alarm if it's new to it and from the last two minutes. */
     alarm_test: string;
+    /** The sound level a grown-up set in the child's settings (0..100) and when (as alarm_test):
+     * MyToki takes it once, when the stamp is new to it. Left out until a grown-up has set one. */
+    volume?: number;
+    volume_set?: string;
     outfit: Record<string, string | null>;
     /** The newest unseen star note from a grown-up, its id (sent back as "note_seen") and its stars. */
     star_note?: string;
@@ -215,6 +219,8 @@ export function buildDayPlan({ child, schedule: planned, chores, completions, re
       next_wake: wakeOn(child, nextDateOf(today), holidays),
       next_alarm: alarmOn(child, nextDateOf(today), holidays),
       alarm_test: alarmTestStamp(child.alarm_test_at),
+      ...(child.device_volume != null && child.device_volume_at
+        ? { volume: child.device_volume, volume_set: alarmTestStamp(child.device_volume_at) } : {}),
       outfit: (child.pet_outfit ?? {}) as Record<string, string | null>,
       ...(starNote ? { star_note: clipNote(starNote.body), star_note_id: starNote.id, star_note_stars: starNote.stars ?? 1 } : {}),
     },

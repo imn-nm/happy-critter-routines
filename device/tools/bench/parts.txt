@@ -1,0 +1,20 @@
+# Home with parts hidden during the redraw itself: what each costs.
+time 15:20
+wait 4000
+redraw 20 # home, everything
+redraw 20 s.0.1.0 # without the room and pet
+redraw 20 s.0.1.11 # without the scrim
+redraw 20 s.0.1.12 # without the timer ring
+redraw 20 s.0.1.15 # without the hill
+redraw 20 s.0.1.19 # without the left button
+redraw 20 s.0.1.20 # without the right button
+redraw 20 s.0.1.21 # without the header
+redraw 20 s.0.1.0 s.0.1.11 s.0.1.12 s.0.1.15 s.0.1.19 s.0.1.20 s.0.1.21 # none of them (the bare page)
+redraw 20 s.0.1.11 s.0.1.12 s.0.1.15 s.0.1.19 s.0.1.20 s.0.1.21 # only the room and pet
+redraw 20 s.0.1.0 s.0.1.12 s.0.1.15 s.0.1.19 s.0.1.20 s.0.1.21 # only the scrim
+redraw 20 s.0.1.0 s.0.1.11 s.0.1.15 s.0.1.19 s.0.1.20 s.0.1.21 # only the timer ring
+redraw 20 s.0.1.0 s.0.1.11 s.0.1.12 s.0.1.19 s.0.1.20 s.0.1.21 # only the hill
+redraw 20 s.0.1.0 s.0.1.11 s.0.1.12 s.0.1.15 s.0.1.20 s.0.1.21 # only the left button
+redraw 20 s.0.1.0 s.0.1.11 s.0.1.12 s.0.1.15 s.0.1.19 s.0.1.21 # only the right button
+redraw 20 s.0.1.0 s.0.1.11 s.0.1.12 s.0.1.15 s.0.1.19 s.0.1.20 # only the header
+redraw 20 s.0 # nothing at all

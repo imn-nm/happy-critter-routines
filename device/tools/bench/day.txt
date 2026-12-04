@@ -1,0 +1,73 @@
+# The demo day in the afternoon: Home, the three pages, the day's sheet, a tap on the pet, sounds.
+time 15:20
+wait 4000
+stat (settle)
+shot 01
+wait 6000
+stat home, nothing touched
+shot 02
+swipe 360 240 90 240 180
+wait 1200
+stat swipe to chores
+shot 03
+wait 4000
+stat chores, nothing touched
+shot 04
+swipe 90 240 360 240 180
+wait 1200
+stat swipe back home
+shot 05
+swipe 90 240 360 240 180
+wait 1200
+stat swipe to rewards
+shot 06
+wait 4000
+stat rewards, nothing touched
+shot 07
+swipe 360 240 90 240 180
+wait 1200
+stat swipe back home
+shot 08
+swipe 233 390 233 150 180
+wait 1500
+stat day sheet opens
+shot 09
+swipe 233 300 233 190 220
+wait 1000
+stat day sheet turns
+shot 10
+swipe 233 190 233 300 220
+wait 1000
+stat day sheet turns back
+shot 11
+swipe 233 40 233 320 220
+wait 1500
+stat day sheet closes
+shot 12
+tap 233 250
+wait 3000
+stat tap on the pet
+shot 13
+play 4
+wait 2500
+stat a chime
+shot 14
+say Hi!
+wait 2500
+stat the voice
+shot 15
+say Time to get ready for Dinner. See you later!
+wait 4500
+stat the voice, a long line
+shot 16
+button
+wait 6000
+stat check button
+shot 17
+time 19:20
+wait 5000
+stat 19:20 arrives
+shot 18
+wait 6000
+stat 19:20, nothing touched
+shot 19

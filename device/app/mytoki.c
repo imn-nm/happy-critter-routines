@@ -84,6 +84,7 @@ static struct {
     int32_t chore_at[DAY_MAX_CHORES]; /* when the child last checked or unchecked each chore here (s of the day), or -1 */
     char gift_seen[40];               /* the last grown-up's free time greeted */
     char test_seen[24];               /* the last "Ring MyToki now" seen (kept: "alarm_test") */
+    char volume_seen[24];             /* the last sound level a grown-up set that was applied (kept: "volume_set") */
     bool pinging;                     /* ringing for it: the alarm's sound over whatever is showing */
     uint32_t ping_ms, ping_next_ms;   /* when it began, when the phrase plays next */
     uint32_t steps_peek_until;
@@ -1978,12 +1979,22 @@ static void render_now(void) { if (app.have_plan) tick(NULL); }
 /* ================================================================ entry points */
 /* ================================================================ the pull-down */
 /* The child's brightness and sound, kept across restarts ("bright", "volume"). */
+#define VOLUME_START 34      /* a new MyToki's level: what 55 was on the old, quieter scale */
+#define VOLUME_STEP_UP 21    /* how much louder the same slider level became (half a dB a step) */
 static void controls_get(controls_values_t *v)
 {
     v->battery = hal_battery();
     v->charging = hal_charging();
     v->brightness = app.user_bright;
     v->volume = app.volume;
+}
+
+/* The app shows the level too: tell the server what it is now. */
+static void volume_tell(void)
+{
+    char json[64];
+    snprintf(json, sizeof json, "{\"type\":\"volume\",\"value\":%d}", app.volume);
+    hal_send(json);
 }
 
 static void controls_changed(const controls_values_t *v, bool done)
@@ -2004,7 +2015,29 @@ static void controls_changed(const controls_values_t *v, bool done)
     hal_store_set("bright", t);
     snprintf(t, sizeof t, "%d", app.volume);
     hal_store_set("volume", t);
-    if (heard != app.volume) { heard = app.volume; hal_play(HAL_SOUND_TICK); }   /* how loud it is now */
+    if (heard != app.volume) {
+        heard = app.volume;
+        hal_play(HAL_SOUND_TICK);   /* how loud it is now */
+        volume_tell();
+    }
+}
+
+/* A grown-up set the sound level in the app (the plan's child.volume, stamped child.volume_set): it
+ * is applied once, when the stamp is new, so the child's own slider is free to change it after. */
+static void volume_from_plan(const day_plan_t *p)
+{
+    const char *t = p->child.volume_set;
+    if (!t[0] || p->child.volume < 0 || !strcmp(t, app.volume_seen)) return;
+    snprintf(app.volume_seen, sizeof app.volume_seen, "%s", t);
+    hal_store_set("volume_set", t);
+    int v = p->child.volume > 100 ? 100 : p->child.volume;
+    if (v == app.volume) return;
+    app.volume = (uint8_t)v;
+    hal_set_volume(app.volume);
+    char n[8];
+    snprintf(n, sizeof n, "%d", app.volume);
+    hal_store_set("volume", n);
+    hal_play(HAL_SOUND_TICK);
 }
 
 /* Opened, the screen goes straight to the child's level (no night dimming); closed, it fades back. */
@@ -2017,12 +2050,28 @@ static void controls_shown(bool open)
 static void controls_start(void)
 {
     char t[8];
-    int b = 100, v = 55;
+    int b = 100, v = VOLUME_START;
     if (hal_store_get("bright", t, sizeof t)) b = atoi(t);
-    if (hal_store_get("volume", t, sizeof t)) v = atoi(t);
+    bool kept = hal_store_get("volume", t, sizeof t);
+    if (kept) v = atoi(t);
+    /* Until 2026-12-02 the speaker played at about a third of what it can do, whatever the slider
+     * said. Now the top of the slider is the speaker's all, 21 steps (10.5 dB) louder than before:
+     * a level chosen on the old scale moves down by as much once, so nothing gets louder until
+     * someone turns it up ("volume_scale" = 2 once done). */
+    bool moved = !hal_store_get("volume_scale", t, sizeof t) || atoi(t) < 2;
+    if (moved) {
+        if (kept) v = v > VOLUME_STEP_UP ? v - VOLUME_STEP_UP : v > 0 ? 1 : 0;
+        hal_store_set("volume_scale", "2");
+    }
     app.user_bright = (uint8_t)(b < CONTROLS_BRIGHT_MIN ? CONTROLS_BRIGHT_MIN : b > 100 ? 100 : b);
     app.volume = (uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v);
     hal_set_volume(app.volume);
+    if (moved) {
+        snprintf(t, sizeof t, "%d", app.volume);
+        hal_store_set("volume", t);
+        volume_tell();   /* the app learns where this MyToki stands */
+    }
+    hal_store_get("volume_set", app.volume_seen, sizeof app.volume_seen);
     controls_init(controls_get, controls_changed, controls_shown);
     swipe_set_pull(controls_pull);
 }
@@ -2083,7 +2132,10 @@ void mytoki_start(void)
         /* for the pyramid: scaled about its middle, clipped to its circle while it moves */
         lv_obj_set_style_transform_pivot_x(*pages[i], lv_pct(50), 0);
         lv_obj_set_style_transform_pivot_y(*pages[i], lv_pct(50), 0);
-        lv_obj_set_style_radius(*pages[i], LV_RADIUS_CIRCLE, 0);
+        /* (not on the board, UI_DEPTH 0: its screen is round already, and a page's ground drawn as a
+         * circle is a masked fill of the whole screen in every frame, about 29 ms of Home's 61 ms
+         * on the board, measured 2026-12-04) */
+        if (UI_DEPTH) lv_obj_set_style_radius(*pages[i], LV_RADIUS_CIRCLE, 0);
     }
     overlay_set_backdrop(app.pg_home);   /* the schedule sheet lifts off Home */
     rewards_page_create(app.pg_rewards, on_reward_tap);
@@ -2191,6 +2243,7 @@ static void take_day(const char *json, size_t len, bool cached)
     } else if (system_showing() != SYS_SCREEN_NONE) system_show(SYS_SCREEN_NONE, NULL, NULL);
     if (first) { app.last_state = ST_NONE; app.fresh = true; }
     if (!cached) alarm_test_check(p, now_s);
+    if (!cached) volume_from_plan(p);
     check_news(p);
     tick(NULL);
 }

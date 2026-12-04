@@ -93,6 +93,8 @@ typedef struct {
         int16_t next_wake;     /* tomorrow's wake-up, minutes (-1: not sent; use wake) */
         bool next_alarm;       /* tomorrow's alarm rings: the night screens before midnight */
         char alarm_test[24];   /* a grown-up's "Ring MyToki now": when, Pacific "YYYY-MM-DD HH:MM:SS", or "" */
+        int16_t volume;        /* the sound level a grown-up set in the app, 0..100 (-1: never set) */
+        char volume_set[24];   /* when they set it (as alarm_test), or "": applied once, when it is new */
         char outfit[3][12];    /* head, face, neck accessory ids */
         char star_note[128];   /* why the last stars were given ("For tidying up without asking") */
         char star_note_id[40]; /* that note's id ("note_seen" once shown), or "" */

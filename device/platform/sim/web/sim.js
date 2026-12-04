@@ -114,7 +114,9 @@
 
   // ---------------------------------------------------------------- sound and speech
   let audio = null;
-  let soundLevel = 1;   // the device's sound slider: 55 (its default) plays as written
+  // The device's sound slider: 34 (its default) plays as written, and each step is half a dB as on
+  // the board, up to three times as loud here (a computer's speakers have no more to give cleanly).
+  let soundLevel = 1, soundPct = 34;
   function tone(freq, start, dur, gain = 0.12, type = 'sine') {
     if (soundLevel <= 0) return;
     gain *= soundLevel;
@@ -192,11 +194,13 @@
     },
     store_set(kptr, klen, vptr, vlen) { store.set('device:' + str(kptr, klen), str(vptr, vlen)); },
     play(n) { try { SOUNDS[n] && SOUNDS[n](); } catch { /* audio blocked until the first click */ } },
-    volume(p) { soundLevel = p / 55; },
+    volume(p) { soundPct = p; soundLevel = p <= 0 ? 0 : Math.min(3, 10 ** ((p - 34) / 40)); },
     speak(ptr, len) {
       if (!('speechSynthesis' in window)) return;
+      if (soundPct <= 0) return;
       const u = new SpeechSynthesisUtterance(str(ptr, len));
       u.rate = 0.95; u.pitch = 1.15;
+      u.volume = Math.min(1, 10 ** ((soundPct - 100) / 80));   // quieter down the slider, full at its top
       speechSynthesis.cancel(); speechSynthesis.speak(u);
     },
     // The device fades a step every 250 ms; the transition smooths each step.

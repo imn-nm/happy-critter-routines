@@ -18,6 +18,8 @@ export type Database = {
         Row: {
           age: number | null
           alarm_test_at: string | null
+          device_volume: number | null
+          device_volume_at: string | null
           alarm_weekdays: boolean
           alarm_weekends: boolean
           bedtime: string | null
@@ -65,6 +67,8 @@ export type Database = {
         Insert: {
           age?: number | null
           alarm_test_at?: string | null
+          device_volume?: number | null
+          device_volume_at?: string | null
           alarm_weekdays?: boolean
           alarm_weekends?: boolean
           bedtime?: string | null
@@ -112,6 +116,8 @@ export type Database = {
         Update: {
           age?: number | null
           alarm_test_at?: string | null
+          device_volume?: number | null
+          device_volume_at?: string | null
           alarm_weekdays?: boolean
           alarm_weekends?: boolean
           bedtime?: string | null

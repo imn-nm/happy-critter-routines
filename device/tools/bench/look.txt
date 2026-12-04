@@ -1,0 +1,12 @@
+# What is on the screen now, and a few moments after a tap on the pet.
+stat (start)
+shot 01-now
+wait 3000
+stat 3 s of this screen
+tap 233 250
+wait 1500
+shot 02-after-tap
+stat after a tap on the pet
+wait 4000
+shot 03-later
+stat 4 s later

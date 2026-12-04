@@ -1,0 +1,6 @@
+# The day sheet under the profiler.
+time 15:20
+wait 3000
+swipe 233 390 233 150 180
+wait 1500
+prof 3 s.0 # day sheet, Home hidden

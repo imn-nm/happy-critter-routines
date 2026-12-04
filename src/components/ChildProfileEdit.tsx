@@ -366,7 +366,12 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
           {/* The MyToki handhelds that get this child's day */}
           <section className="flex flex-col gap-2.5">
             <SectionHeading id="q-mytoki">MyToki</SectionHeading>
-            <MyTokiConnect childId={child.id} childName={formData.name.trim() || child.name} />
+            <MyTokiConnect
+              childId={child.id}
+              childName={formData.name.trim() || child.name}
+              sound={child.device_volume}
+              onSound={(level) => { void updateChild(child.id, { device_volume: level, device_volume_at: new Date().toISOString() }); }}
+            />
           </section>
 
           {/* Daily routine — each anchor starts at a time and lasts a while.

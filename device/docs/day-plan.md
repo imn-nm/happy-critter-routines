@@ -38,6 +38,8 @@ Examples: `platform/sim/web/demo/*.json`.
     "next_alarm": true,              //   "Alarm set for 8:30", or "Wake up at 8:30" with no alarm
     "alarm_test": "2026-10-21 23:10:04",  // a grown-up's "Ring MyToki now" (Pacific), "" for never: MyToki rings
                                      //   the morning alarm if it's new and from the last two minutes
+    "volume": 60,                    // device_volume, only once a grown-up has set one in the child's settings:
+    "volume_set": "2026-12-02 19:00:00",  //   MyToki takes it once, when this stamp (device_volume_at) is new to it
     "outfit": { "head": "wizard", "face": null, "neck": "cape" },  // pet_outfit
     "star_note": "For tidying up without asking"   // why the last stars were given: shown with "You got a star!"
   },
@@ -91,6 +93,7 @@ Examples: `platform/sim/web/demo/*.json`.
 | `chore_done` | `task_id`, `date`, `at` | `markChoreDone` |
 | `reward_request` | `reward_id`, `value` (cost) | `purchaseReward(..., "pending")` → `reward_purchases` |
 | `outfit` | `outfit: {head, face, neck}` | `updateChild({ pet_outfit })` |
+| `volume` | `value`: the sound slider, 0..100 (also once after the 2026-12 update, to say where it stands) | the server saves `device_volume`; the browser's Circle ignores it |
 | `character` | `pet_type`, `pet_color` ("" for the original) | `updateChild({ petType, pet_color })`: My buddy in Playtime |
 | `task_start` | `task_id`, `date`, `at` | `useTaskSessions.startSession(id, "start")`: the button on a task that waits for it |
 | `next_now` | `task_id`, `date`, `at` | `useTaskSessions.startSession(id, "next_now")`: finished early, the next task starts now |

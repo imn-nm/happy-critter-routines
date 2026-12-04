@@ -9,6 +9,8 @@
 // "button" is the check button (11 o'clock), "home" the Home button (1 o'clock).
 // Also: "docked", "battery" and "unpaired" on a shot; steps "flick" (a snooze), "pair", "docked", "battery".
 // "wait" runs the app for that many ms with the clock moving; "advance" jumps the clock (seconds).
+// "measure": ms runs the app that long and prints how much it drew (whole screens a second, and how
+// often) and how long the app's own code took: the cost of leaving that screen on.
 // The accelerometer: "tilt": [x, y] (-1..1, stays until changed), "shake": ms, "knock": n, "still": ms.
 import fs from 'fs';
 import path from 'path';
@@ -17,7 +19,7 @@ import { fileURLToPath } from 'url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const W = 466, H = 466;
-const wasmBytes = fs.readFileSync(path.join(HERE, 'web', 'mytoki.wasm'));
+const wasmBytes = fs.readFileSync(process.env.MYTOKI_WASM || path.join(HERE, 'web', 'mytoki.wasm'));
 const module = new WebAssembly.Module(wasmBytes);
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -37,6 +39,8 @@ function runShot(shot) {
   start.setHours(hh, mm, shot.sec || 0, 0);
   let simMs = start.getTime();
   const sent = [];
+  const heard = [];   // what it said out loud and every sound level it set, in order
+  const measured = [];   // "measure" steps' lines
   const kv = new Map(Object.entries(shot.store || {}));
   let ex;
   const mem = () => new Uint8Array(ex.memory.buffer);
@@ -69,6 +73,7 @@ function runShot(shot) {
     p.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     p.weekday = d.getDay();
     if (shot.picture) p.child.picture = true;
+    if (shot.child) Object.assign(p.child, shot.child);   // e.g. a sound level a grown-up set
     for (const t of p.tasks || []) if (server.done[t.id]) t.done_at = server.done[t.id];
     for (const c of p.chores || []) if (c.id in server.chores) c.done = server.chores[c.id];
     if (shot.patch) Object.assign(p, shot.patch);
@@ -80,7 +85,7 @@ function runShot(shot) {
     send(p, n) { const j = str(p, n); sent.push(j); receive(j); },
     store_get(kp, kl, buf, len) { const v = kv.get(str(kp, kl)); if (v == null) return 0; const b = enc.encode(v); const n = Math.min(b.length, len - 1); mem().set(b.subarray(0, n), buf); mem()[buf + n] = 0; return n + 1; },
     store_set(kp, kl, vp, vl) { kv.set(str(kp, kl), str(vp, vl)); },
-    play() {}, volume() {}, speak() {}, brightness() {},
+    play() {}, volume(p) { heard.push('volume ' + p); }, speak(p, n) { heard.push('said "' + str(p, n) + '"'); }, brightness() {},
     random() { seed = (seed * 1103515245 + 12345) >>> 0; return seed; },
     online: () => (shot.offline ? 0 : 1),
     docked: () => (shot.docked ? 1 : 0),
@@ -133,6 +138,22 @@ function runShot(shot) {
   for (const s of shot.steps || []) {
     if (s.save) saved.push([s.save, frame()]);
     if (s.wait) run(s.wait);
+    if (s.measure) {
+      const px0 = ex.sim_drawn_px(), n0 = ex.sim_drawn_strips();
+      let frames = 0, last = px0;
+      const t0 = process.hrtime.bigint();
+      for (let t = 0; t < s.measure; t += 16) { run(16); const p = ex.sim_drawn_px(); if (p !== last) { frames++; last = p; } }
+      const cpu = Number(process.hrtime.bigint() - t0) / 1e6, sec = s.measure / 1000;
+      const px = (ex.sim_drawn_px() - px0) >>> 0;
+      measured.push(`${(s.label || shot.name).padEnd(34)} ${(px / (W * H) / sec).toFixed(2).padStart(6)} screens/s  ${(frames / sec).toFixed(1).padStart(5)} draws/s  ${(px / Math.max(1, frames) / (W * H) * 100).toFixed(0).padStart(3)}% of the screen each  ${(cpu / sec).toFixed(1).padStart(6)} ms/s`);
+    }
+    if (s.hide) withString(s.hide[0], (p) => ex.sim_hide(p, s.hide[1] ? 1 : 0));   // { "hide": ["s.0.1.15", 1] }: as the board's bench
+    if (s.redraw) {   // { "redraw": 40, "label": "home" }: the whole screen drawn 40 times, timed
+      ex.sim_redraw(5);
+      const t0 = process.hrtime.bigint();
+      ex.sim_redraw(s.redraw);
+      measured.push(`${(s.label || shot.name).padEnd(34)} ${(Number(process.hrtime.bigint() - t0) / 1e6 / s.redraw).toFixed(2).padStart(6)} ms a full screen`);
+    }
     if (s.advance) simMs += s.advance * 1000;
     if (s.button) { ex.sim_button(); run(50); }
     if (s.home) { ex.sim_button_home(); run(50); }
@@ -167,7 +188,7 @@ function runShot(shot) {
     if (s.still) run(s.still);
   }
   run(shot.settleMs ?? 100);
-  return { png: frame(), sent, saved };
+  return { png: frame(), sent, saved, heard, measured };
 }
 
 const shots = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
@@ -176,8 +197,9 @@ fs.mkdirSync(outDir, { recursive: true });
 const only = process.argv[4];
 for (const shot of shots) {
   if (only && !shot.name.includes(only)) continue;
-  const { png: buf, sent, saved } = runShot(shot);
+  const { png: buf, sent, saved, heard, measured } = runShot(shot);
+  for (const m of measured) console.log(m);
   for (const [name, b] of saved) fs.writeFileSync(path.join(outDir, name + '.png'), b);
   fs.writeFileSync(path.join(outDir, shot.name + '.png'), buf);
-  console.log(`${shot.name}.png${sent.length ? '  sent: ' + sent.join(' | ') : ''}`);
+  console.log(`${shot.name}.png${sent.length ? '  sent: ' + sent.join(' | ') : ''}${heard.length ? '  heard: ' + heard.join(' | ') : ''}`);
 }

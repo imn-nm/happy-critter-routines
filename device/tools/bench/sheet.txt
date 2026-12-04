@@ -1,0 +1,19 @@
+# The day sheet with parts hidden during the redraw: what each costs.
+time 15:20
+wait 3000
+swipe 233 390 233 150 180
+wait 1500
+redraw 10 # day sheet, everything
+redraw 10 s.0 # without Home under it
+redraw 10 t.1.0 # without the rows
+redraw 10 t.1.1 # without the fade behind the title
+redraw 10 t.1.2 # without the title
+redraw 10 s.0 t.1.0 # without Home and the rows
+redraw 10 s.0 t.1 # nothing at all
+redraw 10 s.0 t.1.0.5 t.1.0.6 t.1.0.7 t.1.0.8 t.1.0.9 # Home hidden, only row 4
+redraw 10 s.0 t.1.0.4 t.1.0.6 t.1.0.7 t.1.0.8 t.1.0.9 # Home hidden, only row 5
+redraw 10 s.0 t.1.0.4 t.1.0.5 t.1.0.7 t.1.0.8 t.1.0.9 # Home hidden, only row 6
+redraw 10 s.0 t.1.0.4 t.1.0.5 t.1.0.6 t.1.0.8 t.1.0.9 # Home hidden, only row 7
+redraw 10 s.0 t.1.0.4 t.1.0.5 t.1.0.6 t.1.0.7 t.1.0.9 # Home hidden, only row 8
+redraw 10 s.0 t.1.0.4 t.1.0.5 t.1.0.6 t.1.0.7 t.1.0.8 # Home hidden, only row 9
+shot sheet

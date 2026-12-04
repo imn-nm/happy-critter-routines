@@ -1,0 +1,21 @@
+# The Rewards page and the free-time wheel: what each part costs.
+time 15:20
+wait 3000
+swipe 90 240 360 240 180
+wait 1200
+redraw 10 # rewards, everything
+redraw 10 s.0.0.0 # rewards without part 0 (466x295)
+redraw 10 s.0.0.1 # rewards without shelf rows
+redraw 10 s.0.0.2 # rewards without part 2
+redraw 10 s.0.0.3 # rewards without part 3
+redraw 10 s.0.0.4 # rewards without part 4 (fade)
+redraw 10 s.0.0.5 # rewards without header
+redraw 10 s.0.0.8 # rewards without foot image
+shot rewards
+swipe 360 240 90 240 180
+wait 1200
+button
+wait 7000
+redraw 10 # after the task: the wheel
+tree 4
+shot wheel

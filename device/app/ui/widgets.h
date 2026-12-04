@@ -198,7 +198,7 @@ void bubble_say(bubble_t *b, const char *text, int32_t x, int32_t y);
 void bubble_say_pet(bubble_t *b, const char *text, int32_t below, int32_t avoid_y);
 void bubble_say_top(bubble_t *b, const char *text, int32_t y);
 void bubble_hide(bubble_t *b);
-/* The younger child's bubbles start with a speaker: it's said out loud. */
+/* The younger child's bubbles start with a speaker: a tap on the bubble says its words out loud. */
 void bubble_set_speaker(bubble_t *b, bool on);
 
 /* ---- Star pips (Figma "Star pip", "Stars to spend"): the younger child's stars, counted not

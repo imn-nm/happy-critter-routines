@@ -22,6 +22,7 @@
 #include <time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -46,7 +47,9 @@
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_heap_caps.h"
+#include "esp_freertos_hooks.h"
 #include "cJSON.h"
+#include "mp3dec.h"
 #include "hal.h"
 #include "mytoki.h"
 #include "hal_esp32.h"
@@ -172,7 +175,6 @@ uint32_t hal_random_u32(void) { return esp_random(); }
 bool hal_online(void) { return wifi_up; }
 /* TODO: the dock's charger-detect pin and the fuel gauge once the enclosure exists. */
 bool hal_docked(void) { return false; }
-void hal_speak(const char *text) { ESP_LOGI(TAG, "say: %s", text); /* no voice on the board yet */ }
 
 /* ================================================================ the battery */
 /* The board's power chip (an AXP2101 on the shared I2C bus): its fuel gauge's percentage, and
@@ -290,7 +292,11 @@ void hal_set_brightness(uint8_t percent)
     bright_want = percent < 5 ? 5 : percent;
     if (!screen_dark) bsp_display_brightness_set(bright_want);
 }
+#ifdef CONFIG_MYTOKI_BENCH
+bool hal_screen_sleeps(void) { return false; }   /* on the bench it lies on a desk, and must stay on */
+#else
 bool hal_screen_sleeps(void) { return true; }
+#endif
 bool hal_oled(void) { return true; }
 static void screen_drawn(lv_event_t *e)
 {
@@ -882,7 +888,7 @@ static const note_t SOUNDS[][4] = {
     [HAL_SOUND_POWER] = { { 784, 0, 90, .18f }, { 988, 70, 90, .18f }, { 1175, 140, 90, .18f }, { 1568, 210, 200, .18f } },
 };
 
-static volatile uint8_t volume_want = 55;   /* the pull-down's sound slider; the sound task applies it */
+static volatile uint8_t volume_want = 34;   /* the pull-down's sound slider; the sound task applies it */
 void hal_set_volume(uint8_t percent) { volume_want = percent > 100 ? 100 : percent; }
 
 void hal_play(hal_sound_t s)
@@ -893,12 +899,96 @@ void hal_play(hal_sound_t s)
     xQueueSend(sound_q, &s, 0);
 }
 
+/* ================================================================ the voice */
+/* MyToki's recorded voice: every sentence it knows as an MP3 clip in the "voice" partition, packed
+ * by device/tools/voice_pack.py ("MTV1", a count, then rows of key, start and size sorted by key).
+ * A sentence nobody recorded (a task a grown-up named since the pack was made) is not said. */
+#define SOUND_VOICE ((hal_sound_t)250)   /* in the sound queue: say what voice_next holds */
+typedef struct { uint32_t key, at, size; } voice_row_t;
+static const esp_partition_t *voice_part;
+static voice_row_t *voice_rows;
+static uint32_t voice_count;
+static portMUX_TYPE voice_mux = portMUX_INITIALIZER_UNLOCKED;
+static struct { uint32_t at[2], size[2]; int n; } voice_next;   /* a name, then its "Next step" */
+static volatile uint32_t voice_turn;   /* goes up with every sentence: the one being said stops */
+
+static void voice_load(void)
+{
+    voice_part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x41, "voice");
+    struct { char magic[4]; uint32_t count; } head;
+    if (!voice_part || esp_partition_read(voice_part, 0, &head, sizeof head) != ESP_OK
+        || memcmp(head.magic, "MTV1", 4) || !head.count || head.count > 4000) {
+        ESP_LOGW(TAG, "no voice clips on this MyToki: it stays quiet");
+        return;
+    }
+    voice_rows = heap_caps_malloc(head.count * sizeof(voice_row_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!voice_rows || esp_partition_read(voice_part, sizeof head, voice_rows, head.count * sizeof(voice_row_t)) != ESP_OK) {
+        free(voice_rows);
+        voice_rows = NULL;
+        return;
+    }
+    voice_count = head.count;
+    ESP_LOGI(TAG, "voice: %u clips", (unsigned)voice_count);
+}
+
+/* The clip that holds these words (n bytes of text), or NULL. The words are made plain first, as
+ * voice_pack.py does: lower case letters and digits, one space between words, apostrophes (straight
+ * or curly) and anything that is not plain ASCII dropped. */
+static const voice_row_t *voice_find(const char *text, size_t n)
+{
+    uint32_t h = 0x811C9DC5;
+    bool gap = false, any = false;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c == '\'' || c >= 0x80) continue;
+        bool word = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        if (!word) { gap = any; continue; }
+        if (gap) { h = (h ^ ' ') * 0x01000193; gap = false; }
+        if (c >= 'A' && c <= 'Z') c += 32;
+        h = (h ^ c) * 0x01000193;
+        any = true;
+    }
+    if (!any) return NULL;
+    int lo = 0, hi = (int)voice_count - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (voice_rows[mid].key == h) return &voice_rows[mid];
+        if (voice_rows[mid].key < h) lo = mid + 1; else hi = mid - 1;
+    }
+    return NULL;
+}
+
+void hal_speak(const char *text)
+{
+    if (!text || !text[0] || !sound_q || !voice_rows || !volume_want) return;
+    const voice_row_t *clip[2] = { NULL, NULL };
+    int n = 0;
+    size_t len = strlen(text);
+    const char *step = strstr(text, " Next step: ");
+    const char *comma = strrchr(text, ',');
+    if ((clip[0] = voice_find(text, len)) != NULL) n = 1;
+    else if (step) {
+        /* "Bath. Next step: Wash hair": the name's clip, then the step's */
+        if ((clip[n] = voice_find(text, (size_t)(step - text))) != NULL) n++;
+        if ((clip[n] = voice_find(step, len - (size_t)(step - text))) != NULL) n++;
+    } else if (comma && (clip[0] = voice_find(text, (size_t)(comma - text))) != NULL) n = 1;   /* "Good morning, Noora!": without the name */
+    if (!n) { ESP_LOGI(TAG, "no clip for: %s", text); return; }
+    taskENTER_CRITICAL(&voice_mux);
+    for (int i = 0; i < n; i++) { voice_next.at[i] = clip[i]->at; voice_next.size[i] = clip[i]->size; }
+    voice_next.n = n;
+    voice_turn++;
+    taskEXIT_CRITICAL(&voice_mux);
+    hal_sound_t s = SOUND_VOICE;
+    xQueueSend(sound_q, &s, 0);
+}
+
 /* The speaker: our own playback-only I2S channel and ES8311, as the board package sets them up but
  * without its microphone channel. Its bsp_audio_init turned both channels on at start-up for good,
  * and a running I2S channel holds a power lock that kept the chip from ever sleeping. Here the codec,
  * the amplifier and the channel are opened for a sound and closed after SPK_IDLE_MS of quiet. */
 #define SPK_RATE 22050
 #define SPK_IDLE_MS 2000
+#define SPK_FULL 30000.0f   /* a sound's 1.0 */
 static i2s_chan_handle_t spk_tx;
 
 static esp_codec_dev_handle_t speaker_new(void)
@@ -940,6 +1030,77 @@ static esp_codec_dev_handle_t speaker_new(void)
     return esp_codec_dev_new(&dc);
 }
 
+/* Says the sentence waiting in voice_next: each clip read from flash, decoded a frame at a time and
+ * brought from its own rate (24 kHz) to the speaker's. A newer sentence or the sound turned off
+ * stops it. Runs in the sound task, the speaker already open. */
+static void voice_say(esp_codec_dev_handle_t spk)
+{
+    static HMP3Decoder dec;
+    static int16_t *frame, *out;
+    uint32_t at[2], size[2], turn;
+    taskENTER_CRITICAL(&voice_mux);
+    int n = voice_next.n;
+    for (int i = 0; i < n; i++) { at[i] = voice_next.at[i]; size[i] = voice_next.size[i]; }
+    voice_next.n = 0;
+    turn = voice_turn;
+    taskEXIT_CRITICAL(&voice_mux);
+    if (!n) return;   /* said already: a second tap's message, after the first took the newest words */
+    if (!dec) {
+        /* the decoder's own working memory (about 24 KB in pieces under 16 KB, which malloc would
+         * take from internal RAM, the scarce kind the Wi-Fi and the speaker need): from PSRAM */
+        heap_caps_malloc_extmem_enable(0);
+        dec = MP3InitDecoder();
+        heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
+    }
+    if (!frame) frame = heap_caps_malloc(1152 * 2 * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!out) out = heap_caps_malloc(1152 * 3 * 2 * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);   /* up to 3 out for 1 in (8 kHz) */
+    if (!dec || !frame || !out) return;
+    for (int c = 0; c < n && turn == voice_turn; c++) {
+        if (!size[c] || size[c] > 400000) continue;
+        uint8_t *mp3 = heap_caps_malloc(size[c], MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (!mp3) return;
+        if (esp_partition_read(voice_part, at[c], mp3, size[c]) != ESP_OK) { free(mp3); return; }
+        unsigned char *p = mp3;
+        int left = (int)size[c];
+        float pos = 0;      /* where the next speaker sample falls, counted in clip samples: 0 is `prev` */
+        int16_t prev = 0;   /* the frame before's last sample */
+        while (left > 4 && turn == voice_turn && volume_want) {
+            int skip = MP3FindSyncWord(p, left);
+            if (skip < 0) break;
+            p += skip;
+            left -= skip;
+            unsigned char *was = p;
+            int err = MP3Decode(dec, &p, &left, frame, 0);
+            if (err == ERR_MP3_INDATA_UNDERFLOW) break;
+            if (err) {
+                if (p == was) { p++; left--; }   /* not a frame after all: look further on */
+                continue;                         /* (a clip's first frame may lean on one that was cut: skipped) */
+            }
+            MP3FrameInfo fi;
+            MP3GetLastFrameInfo(dec, &fi);
+            int ch = fi.nChans > 0 ? fi.nChans : 1;
+            int ns = fi.outputSamps / ch;
+            if (ns <= 0 || ns > 1152 || fi.samprate < 8000) continue;
+            float step = (float)fi.samprate / SPK_RATE;
+            int m = 0;
+            while (pos < ns && m < 1152 * 3) {
+                int i = (int)pos;
+                float fr = pos - i;
+                int a = i ? frame[(i - 1) * ch] : prev, b = frame[i * ch];
+                int16_t x = (int16_t)(a + (b - a) * fr);
+                out[m * 2] = x;
+                out[m * 2 + 1] = x;
+                m++;
+                pos += step;
+            }
+            pos -= ns;
+            prev = frame[(ns - 1) * ch];
+            if (m) esp_codec_dev_write(spk, out, m * 2 * (int)sizeof(int16_t));
+        }
+        free(mp3);
+    }
+}
+
 static void sound_task(void *arg)
 {
     (void)arg;
@@ -957,7 +1118,7 @@ static void sound_task(void *arg)
             if (open) { esp_codec_dev_close(spk); open = false; }   /* quiet: codec, amplifier and channel off */
             continue;
         }
-        if (!pcm || s >= sizeof SOUNDS / sizeof SOUNDS[0] || !volume_want) continue;
+        if (!pcm || (s >= sizeof SOUNDS / sizeof SOUNDS[0] && s != SOUND_VOICE) || !volume_want) continue;
         if (!open) {
             i2s_channel_enable(spk_tx);   /* the codec layer turns it off first to set it up, and logs an error if it was never on */
             if (esp_codec_dev_open(spk, &fs) != ESP_CODEC_DEV_OK) continue;
@@ -965,6 +1126,7 @@ static void sound_task(void *arg)
             volume_now = 0;
         }
         if (volume_now != volume_want) { volume_now = volume_want; esp_codec_dev_set_out_vol(spk, volume_now); }
+        if (s == SOUND_VOICE) { voice_say(spk); continue; }
         int end_ms = 0;
         for (int k = 0; k < 4; k++) if (SOUNDS[s][k].f > 0 && SOUNDS[s][k].at + SOUNDS[s][k].dur > end_ms) end_ms = SOUNDS[s][k].at + SOUNDS[s][k].dur;
         if (end_ms > max_ms) end_ms = max_ms;
@@ -979,7 +1141,10 @@ static void sound_task(void *arg)
                 float env = lt < 0.015f ? lt / 0.015f : expf(-5.0f * (lt - 0.015f) / d);
                 v += nt->gain * env * sinf(2 * 3.14159265f * nt->f * lt);
             }
-            int16_t x = (int16_t)(v * 9000);
+            /* the whole of the speaker (it was 9000, about a third, until 2026-12-02): how loud it
+             * is heard is the sound slider's alone. Notes that overlap may add up past 1. */
+            float f = v * SPK_FULL;
+            int16_t x = (int16_t)(f > 32000 ? 32000 : f < -32000 ? -32000 : f);
             pcm[i * 2] = x;
             pcm[i * 2 + 1] = x;
         }
@@ -1000,6 +1165,463 @@ static void input_timer(lv_timer_t *t)
         else mytoki_motion(in.x, in.y, in.z);
     }
 }
+
+/* ================================================================ the test bench */
+#ifdef CONFIG_MYTOKI_BENCH
+#include "driver/usb_serial_jtag.h"
+#include "src/core/lv_obj_class_private.h"
+
+/* Measures the board from a computer (device/tools/bench.py), one line each way over USB:
+ *   tap X Y | swipe X0 Y0 X1 Y1 MS | button | home | time HH:MM | say WORDS | play N | vol N | stat | shot
+ *   store KEY [VALUE] | restart | tree DEPTH | hide PATH 1|0 | redraw N | prof N
+ * "shot" answers "shot W H" and then the screen as W x H RGB565 pixels (needs CONFIG_LV_USE_SNAPSHOT).
+ * "stat" answers what happened since the last one: frames drawn, their mean and longest time, the
+ * longest the app's task went without running, the processor's busy share, and the memory left. */
+static struct { uint32_t frames, sum_us, max_us, stall_us; int64_t start, beat; } bench;
+static volatile struct { int16_t x, y; bool down; } bench_finger;
+static volatile uint32_t bench_idle[2];   /* idle-hook counts, one per core */
+
+static void bench_refr(lv_event_t *e)
+{
+    int64_t now = esp_timer_get_time();
+    if (lv_event_get_code(e) == LV_EVENT_REFR_START) { bench.start = now; return; }
+    uint32_t d = (uint32_t)(now - bench.start);
+    bench.frames++;
+    bench.sum_us += d;
+    if (d > bench.max_us) bench.max_us = d;
+}
+
+static void bench_beat(lv_timer_t *t)
+{
+    (void)t;
+    int64_t now = esp_timer_get_time();
+    if (bench.beat && (uint32_t)(now - bench.beat) > bench.stall_us) bench.stall_us = (uint32_t)(now - bench.beat);
+    bench.beat = now;
+}
+
+/* The bench's finger goes in through the touch panel's own input (everything the app hangs on that
+ * input then sees it: swipes, the wake-up tap); a real finger still works while the bench's is up. */
+static lv_indev_read_cb_t bench_touch_read;
+static void bench_read(lv_indev_t *i, lv_indev_data_t *d)
+{
+    static bool mine;   /* the last finger down was the bench's: it lifts where it was, not where a real one last was */
+    if (bench_touch_read) bench_touch_read(i, d);
+    if (d->state == LV_INDEV_STATE_PRESSED && !bench_finger.down) { mine = false; return; }
+    if (bench_finger.down) mine = true;
+    if (!mine) return;
+    d->point.x = bench_finger.x;
+    d->point.y = bench_finger.y;
+    d->state = bench_finger.down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+static bool bench_idle0(void) { bench_idle[0]++; return false; }
+static bool bench_idle1(void) { bench_idle[1]++; return false; }
+
+static void bench_say(const char *s) { usb_serial_jtag_write_bytes(s, strlen(s), pdMS_TO_TICKS(200)); }
+
+static void bench_stat(char *out, size_t n)
+{
+    static uint32_t idle_was[2];
+    static int64_t stat_at;
+    static uint32_t idle_full;   /* idle counts a second on a core doing nothing: the most seen */
+    int64_t now = esp_timer_get_time();
+    float sec = stat_at ? (now - stat_at) / 1e6f : 1;
+    uint32_t i0 = bench_idle[0] - idle_was[0], i1 = bench_idle[1] - idle_was[1];
+    idle_was[0] += i0; idle_was[1] += i1;
+    stat_at = now;
+    float r0 = i0 / sec, r1 = i1 / sec;
+    if (r0 > idle_full) idle_full = (uint32_t)r0;
+    if (r1 > idle_full) idle_full = (uint32_t)r1;
+    snprintf(out, n, "stat sec=%.1f frames=%u avg_ms=%.1f max_ms=%.1f stall_ms=%.1f busy0=%d busy1=%d int_free=%u int_min=%u int_big=%u psram_free=%u psram_big=%u\n",
+             sec, (unsigned)bench.frames, bench.frames ? bench.sum_us / 1000.0f / bench.frames : 0, bench.max_us / 1000.0f, bench.stall_us / 1000.0f,
+             idle_full ? (int)(100 - 100 * r0 / idle_full) : -1, idle_full ? (int)(100 - 100 * r1 / idle_full) : -1,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+    bench.frames = bench.sum_us = bench.max_us = bench.stall_us = 0;
+}
+
+/* The memory left at a step of start-up, in the log. */
+void hal_esp32_bench_mark(const char *step)
+{
+    ESP_LOGW(TAG, "bench %s: internal free %u (largest %u), psram free %u (largest %u)", step,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+}
+
+#if LV_USE_SNAPSHOT
+static lv_draw_buf_t *shot_base, *shot_top;
+static SemaphoreHandle_t shot_done;
+
+/* In LVGL's task (its stack is the one big enough to draw on): the screen and the layer the
+ * overlays live on, each as a picture. */
+static void shot_take(void *arg)
+{
+    (void)arg;
+    shot_base = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
+    shot_top = lv_snapshot_take(lv_layer_top(), LV_COLOR_FORMAT_ARGB8888);
+    xSemaphoreGive(shot_done);
+}
+
+static void bench_shot(void)
+{
+    if (!shot_done) shot_done = xSemaphoreCreateBinary();
+    if (bsp_display_lock(-1) != ESP_OK) return;
+    lv_async_call(shot_take, NULL);
+    bsp_display_unlock();
+    xSemaphoreTake(shot_done, pdMS_TO_TICKS(5000));
+    char head[32];
+    if (!shot_base) { usb_serial_jtag_write_bytes("shot 0 0\n", 9, pdMS_TO_TICKS(200)); return; }
+    int w = shot_base->header.w, h = shot_base->header.h;
+    /* the overlays laid over the screen, row by row, and sent */
+    snprintf(head, sizeof head, "shot %d %d\n", w, h);
+    usb_serial_jtag_write_bytes(head, strlen(head), pdMS_TO_TICKS(200));
+    uint16_t *row = heap_caps_malloc((size_t)w * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    for (int y = 0; row && y < h; y++) {
+        const uint16_t *b = (const uint16_t *)(shot_base->data + (size_t)y * shot_base->header.stride);
+        const uint8_t *t = shot_top && y < shot_top->header.h ? shot_top->data + (size_t)y * shot_top->header.stride : NULL;
+        for (int x = 0; x < w; x++) {
+            uint16_t v = b[x];
+            if (t && x < shot_top->header.w && t[x * 4 + 3]) {
+                int a = t[x * 4 + 3];
+                int r = ((v >> 11) << 3), g = ((v >> 5) & 63) << 2, bl = (v & 31) << 3;
+                r = (t[x * 4 + 2] * a + r * (255 - a)) / 255;
+                g = (t[x * 4 + 1] * a + g * (255 - a)) / 255;
+                bl = (t[x * 4] * a + bl * (255 - a)) / 255;
+                v = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (bl >> 3));
+            }
+            row[x] = v;
+        }
+        const char *p = (const char *)row;
+        for (int left = w * 2; left > 0;) {
+            int sent = usb_serial_jtag_write_bytes(p, (size_t)(left > 512 ? 512 : left), pdMS_TO_TICKS(1000));   /* no more than the driver's buffer holds */
+            if (sent <= 0) break;
+            p += sent;
+            left -= sent;
+        }
+    }
+    free(row);
+    if (bsp_display_lock(-1) == ESP_OK) {
+        lv_draw_buf_destroy(shot_base);
+        if (shot_top) lv_draw_buf_destroy(shot_top);
+        shot_base = shot_top = NULL;
+        bsp_display_unlock();
+    }
+}
+#endif
+
+/* What is on the screen and what each part costs to draw: "tree DEPTH" lists the objects (a path
+ * of child numbers from the screen "s" or the overlays' layer "t", class, place, size, hidden),
+ * "hide PATH 1|0" hides one, "redraw N" draws the whole screen N times and says how long one took. */
+static lv_obj_t *bench_at(const char *path)
+{
+    lv_obj_t *o = path[0] == 't' ? lv_layer_top() : lv_screen_active();
+    for (const char *c = path + 1; *c == '.';) {
+        int i = (int)strtol(c + 1, (char **)&c, 10);
+        if (i < 0 || i >= (int)lv_obj_get_child_count(o)) return NULL;
+        o = lv_obj_get_child(o, i);
+    }
+    return o;
+}
+
+static void bench_tree(lv_obj_t *o, const char *path, int depth)
+{
+    char out[160];
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    snprintf(out, sizeof out, "%s %s %d,%d %dx%d%s kids=%u\n", path, lv_obj_get_class(o)->name ? lv_obj_get_class(o)->name : "?",
+             (int)a.x1, (int)a.y1, (int)lv_area_get_width(&a), (int)lv_area_get_height(&a),
+             lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN) ? " hidden" : "", (unsigned)lv_obj_get_child_count(o));
+    bench_say(out);
+    if (depth <= 0 || lv_obj_has_flag(o, LV_OBJ_FLAG_HIDDEN)) return;
+    for (uint32_t i = 0; i < lv_obj_get_child_count(o); i++) {
+        char sub[48];
+        snprintf(sub, sizeof sub, "%s.%u", path, (unsigned)i);
+        bench_tree(lv_obj_get_child(o, i), sub, depth - 1);
+    }
+}
+
+static struct { int n; uint32_t us; SemaphoreHandle_t done; char without[120]; } bench_rd;
+
+/* The objects named after the count ("redraw 20 s.0.1.0 s.0.1.15") hidden for the redraws only, or
+ * shown again: the app shows and hides its own parts every quarter second, so a "hide" on its own
+ * does not last. */
+static void bench_without(bool hide)
+{
+    char paths[sizeof bench_rd.without];
+    snprintf(paths, sizeof paths, "%s", bench_rd.without);
+    for (char *t = strtok(paths, " "); t; t = strtok(NULL, " ")) {
+        lv_obj_t *o = bench_at(t);
+        if (!o) continue;
+        if (hide) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void bench_redraw(void *arg)
+{
+    (void)arg;
+    lv_display_t *d = lv_display_get_default();
+    bench_without(true);
+    int64_t t0 = esp_timer_get_time();
+    for (int i = 0; i < bench_rd.n; i++) {
+        lv_obj_invalidate(lv_display_get_screen_active(d));
+        lv_obj_invalidate(lv_display_get_layer_top(d));
+        lv_refr_now(d);
+    }
+    bench_rd.us = (uint32_t)(esp_timer_get_time() - t0);
+    bench_without(false);
+    xSemaphoreGive(bench_rd.done);
+}
+
+#if LV_USE_PROFILER && LV_USE_PROFILER_BUILTIN
+#include "src/misc/lv_profiler_builtin_private.h"
+/* "prof N": LVGL's own profiler over N whole-screen redraws, added up here on the board: for each
+ * of its functions the time spent in it alone (its callees taken out), in it altogether, and how
+ * often it ran, per frame, the dearest first. */
+#define PROF_NAMES 120
+#define PROF_DEPTH 24
+#define PROF_THREADS 6
+static struct { char name[40]; uint64_t self, incl; uint32_t calls; } prof_fn[PROF_NAMES];
+static int prof_nfn;
+static struct { int fn[PROF_DEPTH]; uint64_t start[PROF_DEPTH], kids[PROF_DEPTH]; int depth; } prof_stack[PROF_THREADS];
+static TaskHandle_t prof_task[PROF_THREADS];
+
+static uint64_t prof_tick(void) { return (uint64_t)esp_timer_get_time(); }
+static int prof_cpu(void) { return xPortGetCoreID(); }
+static int prof_tid(void)
+{
+    TaskHandle_t me = xTaskGetCurrentTaskHandle();
+    for (int i = 0; i < PROF_THREADS; i++) {
+        if (prof_task[i] == me) return i;
+        if (!prof_task[i]) { prof_task[i] = me; return i; }
+    }
+    return PROF_THREADS - 1;
+}
+
+/* One line of the trace: "   LVGL-<tid> [<cpu>] <sec>.<nsec>: tracing_mark_write: B|1|<function>". */
+static void prof_line(const char *buf)
+{
+    int tid = 0, cpu = 0;
+    unsigned long long sec = 0, nsec = 0;
+    char tag = 0, name[40];
+    if (sscanf(buf, " LVGL-%d [%d] %llu.%llu: tracing_mark_write: %c|1|%39s", &tid, &cpu, &sec, &nsec, &tag, name) != 6) return;
+    if (tid < 0 || tid >= PROF_THREADS) return;
+    uint64_t t = sec * 1000000ULL + nsec / 1000;
+    int f = 0;
+    while (f < prof_nfn && strcmp(prof_fn[f].name, name)) f++;
+    if (f == prof_nfn) {
+        if (prof_nfn == PROF_NAMES) return;
+        snprintf(prof_fn[prof_nfn++].name, sizeof prof_fn[0].name, "%s", name);
+    }
+    typeof(prof_stack[0]) *st = &prof_stack[tid];
+    if (tag == 'B') {
+        if (st->depth < PROF_DEPTH) { st->fn[st->depth] = f; st->start[st->depth] = t; st->kids[st->depth] = 0; }
+        st->depth++;
+    } else if (st->depth > 0) {
+        st->depth--;
+        if (st->depth < PROF_DEPTH && st->fn[st->depth] == f) {
+            uint64_t d = t - st->start[st->depth];
+            prof_fn[f].incl += d;
+            prof_fn[f].self += d > st->kids[st->depth] ? d - st->kids[st->depth] : 0;
+            prof_fn[f].calls++;
+            if (st->depth > 0 && st->depth - 1 < PROF_DEPTH) st->kids[st->depth - 1] += d;
+        }
+    }
+}
+
+static void bench_prof(void *arg)
+{
+    (void)arg;
+    static bool ready;
+    if (!ready) {
+        lv_profiler_builtin_config_t cfg;
+        lv_profiler_builtin_config_init(&cfg);
+        cfg.buf_size = 1024 * 1024;
+        cfg.tick_per_sec = 1000000;
+        cfg.tick_get_cb = prof_tick;
+        cfg.flush_cb = prof_line;
+        cfg.tid_get_cb = prof_tid;
+        cfg.cpu_get_cb = prof_cpu;
+        lv_profiler_builtin_init(&cfg);
+        ready = true;
+    }
+    memset(prof_fn, 0, sizeof prof_fn);
+    memset(prof_stack, 0, sizeof prof_stack);
+    prof_nfn = 0;
+    lv_display_t *d = lv_display_get_default();
+    bench_without(true);
+    lv_profiler_builtin_set_enable(true);
+    int64_t t0 = esp_timer_get_time();
+    for (int i = 0; i < bench_rd.n; i++) {
+        lv_obj_invalidate(lv_display_get_screen_active(d));
+        lv_obj_invalidate(lv_display_get_layer_top(d));
+        lv_refr_now(d);
+    }
+    bench_rd.us = (uint32_t)(esp_timer_get_time() - t0);
+    lv_profiler_builtin_set_enable(false);
+    bench_without(false);
+    lv_profiler_builtin_flush();
+    xSemaphoreGive(bench_rd.done);
+}
+#endif
+
+static void bench_do(char *line)
+{
+    int a, b, c, d, ms;
+    char out[320];
+    if (sscanf(line, "tap %d %d", &a, &b) == 2) {
+        bench_finger.x = (int16_t)a; bench_finger.y = (int16_t)b; bench_finger.down = true;
+        vTaskDelay(pdMS_TO_TICKS(90));
+        bench_finger.down = false;
+    } else if (sscanf(line, "swipe %d %d %d %d %d", &a, &b, &c, &d, &ms) == 5) {
+        int steps = ms / 10 > 2 ? ms / 10 : 2;
+        for (int k = 0; k <= steps; k++) {
+            bench_finger.x = (int16_t)(a + (c - a) * k / steps);
+            bench_finger.y = (int16_t)(b + (d - b) * k / steps);
+            bench_finger.down = true;
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        bench_finger.down = false;
+    } else if (!strncmp(line, "button", 6) || !strncmp(line, "home", 4)) {
+        input_t in = { line[0] == 'b' ? 0 : 2, 0, 0, 0 };
+        xQueueSend(input_q, &in, 0);
+    } else if (sscanf(line, "time %d:%d", &a, &b) == 2) {
+        time_t now = time(NULL);
+        struct tm tm;
+        localtime_r(&now, &tm);
+        tm.tm_hour = a; tm.tm_min = b; tm.tm_sec = 0;
+        struct timeval tv = { .tv_sec = mktime(&tm) };
+        settimeofday(&tv, NULL);
+    } else if (sscanf(line, "tree %d", &a) == 1) {
+        if (bsp_display_lock(-1) != ESP_OK) return;
+        bench_tree(lv_screen_active(), "s", a);
+        bench_tree(lv_layer_top(), "t", a);
+        bsp_display_unlock();
+    } else if (!strncmp(line, "hide ", 5)) {
+        char *v = strchr(line + 5, ' ');
+        if (v) *v++ = 0;
+        if (bsp_display_lock(-1) != ESP_OK) return;
+        lv_obj_t *o = bench_at(line + 5);
+        if (o) { if (!v || atoi(v)) lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN); else lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN); }
+        bsp_display_unlock();
+        if (!o) { bench_say("what?\n"); return; }
+#if LV_USE_PROFILER && LV_USE_PROFILER_BUILTIN
+    } else if (sscanf(line, "prof %d", &a) == 1 && a > 0) {
+        if (!bench_rd.done) bench_rd.done = xSemaphoreCreateBinary();
+        bench_rd.n = a;
+        { const char *w = strchr(line + 5, ' '); snprintf(bench_rd.without, sizeof bench_rd.without, "%s", w ? w + 1 : ""); }
+        if (bsp_display_lock(-1) != ESP_OK) return;
+        lv_async_call(bench_prof, NULL);
+        bsp_display_unlock();
+        xSemaphoreTake(bench_rd.done, pdMS_TO_TICKS(60000));
+        snprintf(out, sizeof out, "prof frame_ms=%.1f (slowed by the profiler)\n", bench_rd.us / 1000.0f / a);
+        bench_say(out);
+        for (int k = 0; k < 28; k++) {
+            int best = -1;
+            for (int f = 0; f < prof_nfn; f++) if (prof_fn[f].calls && (best < 0 || prof_fn[f].self > prof_fn[best].self)) best = f;
+            if (best < 0) break;
+            snprintf(out, sizeof out, "prof %-36s self_ms=%6.2f in_ms=%6.2f calls=%u\n", prof_fn[best].name,
+                     prof_fn[best].self / 1000.0f / a, prof_fn[best].incl / 1000.0f / a, (unsigned)(prof_fn[best].calls / a));
+            bench_say(out);
+            prof_fn[best].calls = 0;
+        }
+#endif
+    } else if (sscanf(line, "redraw %d", &a) == 1 && a > 0) {
+        if (!bench_rd.done) bench_rd.done = xSemaphoreCreateBinary();
+        bench_rd.n = a;
+        { const char *w = strchr(line + 7, ' '); snprintf(bench_rd.without, sizeof bench_rd.without, "%s", w ? w + 1 : ""); }
+        if (bsp_display_lock(-1) != ESP_OK) return;
+        lv_async_call(bench_redraw, NULL);
+        bsp_display_unlock();
+        xSemaphoreTake(bench_rd.done, pdMS_TO_TICKS(30000));
+        snprintf(out, sizeof out, "redraw ms=%.1f\n", bench_rd.us / 1000.0f / a);
+        bench_say(out);
+        return;
+    } else if (!strncmp(line, "store ", 6)) {
+        /* store KEY [VALUE]: a kept value set (or emptied), as the app keeps them */
+        char *v = strchr(line + 6, ' ');
+        if (v) *v++ = 0;
+        hal_store_set(line + 6, v ? v : "");
+    } else if (!strncmp(line, "restart", 7)) {
+        bench_say("ok\n");
+        vTaskDelay(pdMS_TO_TICKS(100));
+        esp_restart();
+    } else if (!strncmp(line, "say ", 4)) hal_speak(line + 4);
+    else if (sscanf(line, "play %d", &a) == 1) hal_play((hal_sound_t)a);
+    else if (sscanf(line, "vol %d", &a) == 1) hal_set_volume((uint8_t)a);
+#if LV_USE_SNAPSHOT
+    else if (!strncmp(line, "shot", 4)) { bench_shot(); return; }
+#endif
+    else if (!strncmp(line, "stat", 4)) {
+        bench_stat(out, sizeof out);
+        bench_say(out);
+        return;
+    } else { bench_say("what?\n"); return; }
+    bench_say("ok\n");
+}
+
+static bool bench_talks;   /* a computer drives it: no log lines of its own */
+
+static void bench_task(void *arg)
+{
+    (void)arg;
+    usb_serial_jtag_driver_config_t cfg = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    cfg.tx_buffer_size = 2048;   /* a picture of the screen is 434 KB */
+    esp_err_t err = usb_serial_jtag_driver_install(&cfg);
+    if (err != ESP_OK) ESP_LOGW(TAG, "bench: no USB driver (%s)", esp_err_to_name(err));
+    char line[96];
+    size_t n = 0;
+    for (;;) {
+        char ch;
+        if (usb_serial_jtag_read_bytes(&ch, 1, portMAX_DELAY) != 1) continue;
+        if (ch == '\r') continue;
+        if (ch != '\n') { if (n < sizeof line - 1) line[n++] = ch; continue; }
+        line[n] = 0;
+        n = 0;
+        bench_talks = true;
+        if (line[0]) bench_do(line);
+    }
+}
+
+/* Nobody driving it: the numbers into the log every 3 s. */
+static void bench_log(lv_timer_t *t)
+{
+    (void)t;
+    if (bench_talks) return;
+    char out[320];
+    bench_stat(out, sizeof out);
+    ESP_LOGW(TAG, "bench %s", out);
+}
+
+static void bench_start(void)
+{
+    if (bsp_display_lock(-1) == ESP_OK) {
+        lv_display_t *d = lv_display_get_default();
+        lv_display_add_event_cb(d, bench_refr, LV_EVENT_REFR_START, NULL);
+        lv_display_add_event_cb(d, bench_refr, LV_EVENT_REFR_READY, NULL);
+        lv_timer_create(bench_beat, 5, NULL);
+        lv_timer_create(bench_log, 3000, NULL);
+        for (lv_indev_t *i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i)) {
+            if (lv_indev_get_type(i) != LV_INDEV_TYPE_POINTER) continue;
+            bench_touch_read = lv_indev_get_read_cb(i);
+            lv_indev_set_read_cb(i, bench_read);
+            break;
+        }
+        bsp_display_unlock();
+    }
+#if CONFIG_PM_ENABLE
+    /* at full speed and never asleep: an idle count then means the same whenever it is taken (the
+     * frames are drawn at full speed anyway, main.c) */
+    static esp_pm_lock_handle_t fast, awake;
+    if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "bench", &fast) == ESP_OK) esp_pm_lock_acquire(fast);
+    if (esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "bench", &awake) == ESP_OK) esp_pm_lock_acquire(awake);
+#endif
+    esp_register_freertos_idle_hook_for_cpu(bench_idle0, 0);
+    esp_register_freertos_idle_hook_for_cpu(bench_idle1, 1);
+    if (xTaskCreate(bench_task, "mytoki-bench", 6144, NULL, 6, NULL) != pdPASS) ESP_LOGW(TAG, "bench: no memory for its task");
+}
+#endif
 
 /* ================================================================ start-up */
 void hal_esp32_init(void)
@@ -1043,10 +1665,14 @@ void hal_esp32_init(void)
     net_q = xQueueCreate(16, sizeof(net_msg_t));
 #ifdef CONFIG_MYTOKI_SOUND
     sound_q = xQueueCreate(4, sizeof(hal_sound_t));
+    voice_load();
 #endif
     outbox_load();
     plan_cache_load();
     look_init();
+#ifdef CONFIG_MYTOKI_BENCH
+    hal_esp32_bench_mark("hal init");
+#endif
 }
 
 
@@ -1059,10 +1685,22 @@ void hal_esp32_start(void)
     }
     xTaskCreate(button_task, "mytoki-button", 4096, NULL, 5, NULL);
     xTaskCreate(net_task, "mytoki-net", 12288, NULL, 4, NULL);
-    if (sound_q) xTaskCreate(sound_task, "mytoki-sound", 6144, NULL, 3, NULL);
+    if (sound_q) xTaskCreate(sound_task, "mytoki-sound", 8192, NULL, 3, NULL);
 #ifdef CONFIG_MYTOKI_IMU
     xTaskCreate(motion_task, "mytoki-motion", 3072, NULL, 4, NULL);
 #endif
+#ifdef CONFIG_MYTOKI_BENCH
+    hal_esp32_bench_mark("tasks started");
+    bench_start();
+    hal_esp32_bench_mark("bench started");
+#endif
     /* last: the display's draw buffers took their internal RAM first (main.c), Wi-Fi gets the rest */
     wifi_start();
+#ifdef CONFIG_MYTOKI_BENCH
+    hal_esp32_bench_mark("wifi started");
+#endif
+    /* what is left once everything has started: internal RAM is the scarce kind (the draw buffers,
+     * the Wi-Fi, the speaker and the task stacks all live there) */
+    ESP_LOGI(TAG, "memory: %u KB of internal RAM free, %u KB of PSRAM",
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
 }

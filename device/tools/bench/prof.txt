@@ -1,0 +1,5 @@
+# Where a whole-screen frame of Home goes, by LVGL function.
+time 15:20
+wait 4000
+redraw 10 # home, everything
+prof 4 # home

@@ -12,9 +12,13 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
+# The code runs from PSRAM (1.3 MB of it); the pictures and other constant data (5 MB) stay in flash.
+# Copying those to PSRAM too (CONFIG_SPIRAM_RODATA, CONFIG_SPIRAM_XIP_FROM_PSRAM) left 0.35 MB of the
+# 8 MB free once the app had built its screens: the next overlay with a pet in it (434 KB) could not
+# get its memory and the board stopped (measured 2026-12-04, tools/bench.py).
 CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
-CONFIG_SPIRAM_RODATA=y
-CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+# CONFIG_SPIRAM_RODATA is not set
+# CONFIG_SPIRAM_XIP_FROM_PSRAM is not set
 CONFIG_SPIRAM_USE_MALLOC=y
 # Internal RAM was 97% full before boot. The app's static buffers (Biscuit's room grids, the
 # game stage: ~126 KB) move to PSRAM through main/linker.lf, Wi-Fi's and lwIP's with them, so

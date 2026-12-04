@@ -1,0 +1,33 @@
+# The moves that feel slow: the pages, the day's sheet, a task done. From a fresh day at 15:20.
+time 15:20
+wait 5000
+stat (settle)
+wait 5000
+stat home, nothing touched
+swipe 360 240 90 240 180
+wait 900
+stat swipe to chores
+swipe 90 240 360 240 180
+wait 900
+stat swipe back home
+swipe 90 240 360 240 180
+wait 900
+stat swipe to rewards
+swipe 360 240 90 240 180
+wait 900
+stat swipe back home
+swipe 233 390 233 150 180
+wait 1200
+stat day sheet opens
+swipe 233 300 233 190 220
+wait 800
+stat day sheet turns
+swipe 233 190 233 300 220
+wait 800
+stat day sheet turns back
+swipe 233 40 233 320 220
+wait 1200
+stat day sheet closes
+button
+wait 5000
+stat task done (celebration)

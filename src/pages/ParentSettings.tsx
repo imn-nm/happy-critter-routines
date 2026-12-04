@@ -212,6 +212,9 @@ const ParentSettings = () => {
           await updateChild(editingChild.id, updates);
           setEditingChild(null);
         }}
+        onSound={(level) => {
+          if (editingChild) void updateChild(editingChild.id, { device_volume: level, device_volume_at: new Date().toISOString() });
+        }}
       />
     </div>
   );
@@ -375,10 +378,13 @@ function EditChildDialog({
   child,
   onClose,
   onSave,
+  onSound,
 }: {
   child: Child | null;
   onClose: () => void;
   onSave: (updates: Partial<Child>) => Promise<void>;
+  /** The MyToki's sound slider: saved as it is let go, without closing the sheet. */
+  onSound: (level: number) => void;
 }) {
   const [name, setName] = useState("");
   const [age, setAge] = useState<string>("");
@@ -454,7 +460,12 @@ function EditChildDialog({
           {child && (
             <div className="flex flex-col gap-1.5">
               <Label className="text-12 text-focus-muted">MyToki</Label>
-              <MyTokiConnect childId={child.id} childName={name.trim() || child.name} />
+              <MyTokiConnect
+                childId={child.id}
+                childName={name.trim() || child.name}
+                sound={child.device_volume}
+                onSound={onSound}
+              />
             </div>
           )}
           {err && <p className="text-12 text-focus-coral">{err}</p>}

@@ -49,12 +49,20 @@ def newest(paths):
 
 
 def main():
+    global OBJ, OUT
+    # --board: the app as the board builds it (UI_DEPTH 0: no layered rows, Biscuit repaints only
+    # what changed), into device/build/sim-board/mytoki.wasm, for measuring how much each screen
+    # draws (snap.mjs "measure", MYTOKI_WASM)
+    board = '--board' in sys.argv
+    if board:
+        OBJ = os.path.join(DEVICE, 'build', 'sim-board')
+        OUT = os.path.join(OBJ, 'mytoki.wasm')
     if '--clean' in sys.argv and os.path.exists(OBJ):
         shutil.rmtree(OBJ)
     os.makedirs(OBJ, exist_ok=True)
     cc = zig() + ['cc', '-target', 'wasm32-wasi']
     common = ['-O2', '-g0', '-DLV_CONF_INCLUDE_SIMPLE', '-I', HERE, '-I', LVGL, '-I', os.path.join(DEVICE, 'third_party'),
-              '-I', APP, '-I', CJSON]
+              '-I', APP, '-I', CJSON] + (['-DUI_DEPTH=0'] if board else [])
     lv, ours = sources()
     conf_time = os.path.getmtime(os.path.join(HERE, 'lv_conf.h'))
     headers_time = max(conf_time, newest(glob.glob(os.path.join(APP, '**', '*.h'), recursive=True)))

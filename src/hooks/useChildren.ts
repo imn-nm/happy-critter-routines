@@ -49,6 +49,10 @@ export interface Child {
   alarm_weekends?: boolean;
   /** When a grown-up last pressed "Ring MyToki now" in the Alarm sheet (MyToki rings if it's fresh). */
   alarm_test_at?: string | null;
+  /** How loud their MyToki is, 0..100 (the MyToki reports its slider; a grown-up sets it in settings),
+   * and when a grown-up last set it: the MyToki takes the level once per new stamp. */
+  device_volume?: number | null;
+  device_volume_at?: string | null;
   // Rest days (rest_day_date is the old single-date field, still read)
   rest_dates?: string[];
   rest_day_date?: string | null;

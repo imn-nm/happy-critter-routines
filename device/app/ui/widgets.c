@@ -2,6 +2,7 @@
 #include "swipe.h"
 #include "fx.h"
 #include "../pet/pet.h"
+#include "../hal.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,7 +42,14 @@ static void free_user_data(lv_event_t *e) { lv_free(lv_obj_get_user_data(lv_even
 #define TIMER_GAP (14.0f / TIMER_R * 180.0f / PI_F)
 #define TIMER_PIECES (TIMER_STEPS + 1)
 
-typedef struct { timer_tone_t tone; int16_t left; bool pulse; uint8_t breath; lv_timer_t *timer; } timer_data_t;
+/* A stroke of the ring (a0 to a1 degrees along its centre line, round ends) as a picture of how much
+ * of each pixel it covers, made once and laid down in its colour. LVGL's own arcs and lines work
+ * every pixel of a stroke's box through several masks: on the board the ring took 26 ms of Home's
+ * 63 ms frame (measured 2026-12-04, tools/bench.py); a coverage picture is a plain tinted copy. */
+typedef struct { float a0, a1; int16_t x, y; lv_image_dsc_t img; uint8_t *px; } stroke_t;   /* x, y: its box's corner, from the ring's centre */
+
+/* lit, rest: the two parts of the one piece that is changing now */
+typedef struct { timer_tone_t tone; int16_t left; bool pulse; uint8_t breath; lv_timer_t *timer; stroke_t lit, rest; } timer_data_t;
 
 static const uint32_t TONE_COLOR[] = { C_PLENTY, C_HURRY, C_LATE_RING, C_NIGHT };
 uint32_t timer_tone_color(timer_tone_t tone) { return TONE_COLOR[tone]; }
@@ -57,52 +65,99 @@ static void timer_piece(int i, float *a, float *b)
     *b = c + (TIMER_STEP - TIMER_GAP) / 2;
 }
 
-/* LVGL draws arcs in whole degrees (about 4 px out here), so the ends that fall between two are
- * drawn as short round-ended lines to the exact spot: the fill moves a pixel at a time. Everything
- * is drawn opaque (the pulse darkens the colour instead), so the overlaps don't show. */
-static void timer_line(lv_layer_t *layer, const lv_draw_arc_dsc_t *d, float a0, float a1)
+static void stroke_make(stroke_t *k, float a0, float a1)
 {
-    lv_draw_line_dsc_t l;
-    lv_draw_line_dsc_init(&l);
-    l.color = d->color;
-    l.width = TIMER_W;
-    l.round_start = l.round_end = 1;
-    float p = a0 * PI_F / 180.0f, q = a1 * PI_F / 180.0f;
-    l.p1.x = (int32_t)lroundf(d->center.x + TIMER_R * cosf(p));
-    l.p1.y = (int32_t)lroundf(d->center.y + TIMER_R * sinf(p));
-    l.p2.x = (int32_t)lroundf(d->center.x + TIMER_R * cosf(q));
-    l.p2.y = (int32_t)lroundf(d->center.y + TIMER_R * sinf(q));
-    lv_draw_line(layer, &l);
-}
-
-/* The stroke's bounding box (its ends, and the arc's extremes at 0/90/180/270 degrees between them)
- * against the strip being drawn. */
-static bool stroke_in_strip(const lv_layer_t *layer, const lv_draw_arc_dsc_t *d, float a0, float a1)
-{
+    if (k->px && fabsf(k->a0 - a0) < 0.02f && fabsf(k->a1 - a1) < 0.02f) return;   /* still the one it holds */
+    lv_free(k->px);
+    memset(k, 0, sizeof *k);
+    k->a0 = a0;
+    k->a1 = a1;
+    const float half = TIMER_W / 2.0f;
+    const float p = a0 * PI_F / 180.0f, q = a1 * PI_F / 180.0f;
+    const float ux = cosf(p), uy = sinf(p), vx = cosf(q), vy = sinf(q);   /* towards its two ends */
+    /* its box: the ends, and the circle's extremes at 0/90/180/270 degrees between them */
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-    for (float k = ceilf(a0 / 90.0f) * 90.0f - 180.0f; ; k += 90.0f) {
-        float ang = k < a0 ? a0 : k > a1 ? a1 : k;
-        float p = ang * PI_F / 180.0f, x = d->center.x + TIMER_R * cosf(p), y = d->center.y + TIMER_R * sinf(p);
+    for (float g = ceilf(a0 / 90.0f) * 90.0f - 180.0f; ; g += 90.0f) {
+        float ang = g < a0 ? a0 : g > a1 ? a1 : g;
+        float r = ang * PI_F / 180.0f, x = TIMER_R * cosf(r), y = TIMER_R * sinf(r);
         if (x < x0) x0 = x;
         if (x > x1) x1 = x;
         if (y < y0) y0 = y;
         if (y > y1) y1 = y;
-        if (k >= a1) break;
+        if (g >= a1) break;
     }
-    const int32_t m = TIMER_W + 2;
-    return ui_in_strip(layer, (int32_t)x0 - m, (int32_t)y0 - m, (int32_t)x1 + m, (int32_t)y1 + m);
+    const float m = half + 1.5f;
+    const int32_t bx = (int32_t)floorf(x0 - m), by = (int32_t)floorf(y0 - m);
+    const int32_t w = (int32_t)ceilf(x1 + m) - bx + 1, h = (int32_t)ceilf(y1 + m) - by + 1;
+    k->px = lv_malloc_zeroed((size_t)w * h);
+    if (!k->px) return;
+    const float in2 = (TIMER_R - half - 1) * (TIMER_R - half - 1), out2 = (TIMER_R + half + 1) * (TIMER_R + half + 1);
+    for (int32_t y = 0; y < h; y++) {
+        for (int32_t x = 0; x < w; x++) {
+            const float dx = (float)(bx + x), dy = (float)(by + y), r2 = dx * dx + dy * dy;
+            if (r2 < in2 || r2 > out2) continue;   /* nowhere near the line */
+            float d;
+            /* between its ends (the screen's y points down, so the angles run clockwise): how far
+             * from the centre line; past an end: how far from that end, which rounds it */
+            if (ux * dy - uy * dx >= 0 && dx * vy - dy * vx >= 0) d = fabsf(sqrtf(r2) - TIMER_R);
+            else {
+                const float ex = dx - TIMER_R * ux, ey = dy - TIMER_R * uy, fx = dx - TIMER_R * vx, fy = dy - TIMER_R * vy;
+                const float e2 = ex * ex + ey * ey, f2 = fx * fx + fy * fy;
+                d = sqrtf(e2 < f2 ? e2 : f2);
+            }
+            const float cover = half + 0.5f - d;
+            if (cover > 0) k->px[y * w + x] = cover >= 1 ? 255 : (uint8_t)(cover * 255);
+        }
+    }
+    k->x = (int16_t)bx;
+    k->y = (int16_t)by;
+    k->img.header.magic = LV_IMAGE_HEADER_MAGIC;
+    k->img.header.cf = LV_COLOR_FORMAT_A8;
+    k->img.header.w = (uint16_t)w;
+    k->img.header.h = (uint16_t)h;
+    k->img.header.stride = (uint16_t)w;
+    k->img.data = k->px;
+    k->img.data_size = (uint32_t)(w * h);
 }
 
-static void timer_stroke(lv_layer_t *layer, lv_draw_arc_dsc_t *d, float a0, float a1)
+static void stroke_free(stroke_t *k)
 {
-    if (a1 - a0 < 0.05f || !stroke_in_strip(layer, d, a0, a1)) return;
-    int32_t s = (int32_t)ceilf(a0), e = (int32_t)floorf(a1);
-    if (e <= s) { timer_line(layer, d, a0, a1); return; }
-    d->start_angle = s % 360;
-    d->end_angle = e % 360;
-    lv_draw_arc(layer, d);
-    if (s - a0 > 0.05f) timer_line(layer, d, a0, (float)s);
-    if (a1 - e > 0.05f) timer_line(layer, d, (float)e, a1);
+    lv_free(k->px);
+    memset(k, 0, sizeof *k);
+}
+
+/* Where a stroke sits on the screen, for a ring centred at (cx, cy). */
+static void stroke_area(const stroke_t *k, int32_t cx, int32_t cy, lv_area_t *a)
+{
+    a->x1 = cx + k->x;
+    a->y1 = cy + k->y;
+    a->x2 = a->x1 + k->img.header.w - 1;
+    a->y2 = a->y1 + k->img.header.h - 1;
+}
+
+static void stroke_draw(lv_layer_t *layer, const stroke_t *k, lv_color_t color, int32_t cx, int32_t cy)
+{
+    if (!k->px) return;
+    lv_area_t a;
+    stroke_area(k, cx, cy, &a);
+    if (!ui_in_strip(layer, a.x1, a.y1, a.x2, a.y2)) return;
+    lv_draw_image_dsc_t d;
+    lv_draw_image_dsc_init(&d);
+    d.src = &k->img;
+    d.recolor = color;   /* a coverage picture takes its colour from here */
+    d.recolor_opa = LV_OPA_COVER;
+    lv_draw_image(layer, &d, &a);
+}
+
+/* Every piece in full: the same for every timer, made with the first one. */
+static stroke_t timer_whole[TIMER_PIECES];
+
+/* How many degrees of the pieces are lit. */
+static float timer_lit(timer_tone_t tone, int16_t left)
+{
+    float total = 0, a, b;
+    for (int i = 0; i < TIMER_PIECES; i++) { timer_piece(i, &a, &b); total += b - a; }
+    return total * (tone == TIMER_PLENTY ? 1000 - left : left) / 1000.0f;
 }
 
 static void timer_draw(lv_event_t *e)
@@ -113,32 +168,23 @@ static void timer_draw(lv_event_t *e)
     lv_layer_t *layer = lv_event_get_layer(e);
     lv_area_t c;
     lv_obj_get_coords(obj, &c);
-    lv_draw_arc_dsc_t d;
-    lv_draw_arc_dsc_init(&d);
-    d.center.x = c.x1 + CENTER;
-    d.center.y = c.y1 + CENTER;
-    d.radius = (int32_t)(TIMER_R + TIMER_W / 2.0f + 0.5f);
-    d.width = TIMER_W;
-    d.rounded = 1;
-    d.opa = LV_OPA_COVER;
-    float total = 0, a, b;
-    for (int i = 0; i < TIMER_PIECES; i++) { timer_piece(i, &a, &b); total += b - a; }
-    const int16_t shown = t->tone == TIMER_PLENTY ? 1000 - t->left : t->left;
-    const float lit = total * shown / 1000.0f;
-    /* the track: every piece not yet reached, and the rest of the one changing now */
-    d.color = COL(C_TRACK);
-    float left = lit;
+    const int32_t cx = c.x1 + CENTER, cy = c.y1 + CENTER;
+    const lv_color_t track = COL(C_TRACK);
+    lv_color_t tone = COL(TONE_COLOR[t->tone]);
+    if (t->pulse) tone = lv_color_mix(tone, COL(C_SCREEN), (uint8_t)(150 + 105 * t->breath / 255));   /* breathing, over black */
+    /* a piece is lit, not reached yet (the track), or the one changing now: its rest in the track's
+     * colour and its lit part over that, each with its own round ends */
+    float left = timer_lit(t->tone, t->left), a, b;
     for (int i = 0; i < TIMER_PIECES; i++) {
         timer_piece(i, &a, &b);
-        if (left < b - a) timer_stroke(layer, &d, a + fmaxf(left, 0.0f), b);
-        left -= b - a;
-    }
-    d.color = COL(TONE_COLOR[t->tone]);
-    if (t->pulse) d.color = lv_color_mix(d.color, COL(C_SCREEN), (uint8_t)(150 + 105 * t->breath / 255));   /* breathing, over black */
-    left = lit;
-    for (int i = 0; i < TIMER_PIECES && left > 0; i++) {
-        timer_piece(i, &a, &b);
-        timer_stroke(layer, &d, a, a + fminf(left, b - a));
+        if (left >= b - a - 0.05f) stroke_draw(layer, &timer_whole[i], tone, cx, cy);
+        else if (left <= 0.05f) stroke_draw(layer, &timer_whole[i], track, cx, cy);
+        else {
+            stroke_make(&t->rest, a + left, b);
+            stroke_make(&t->lit, a, a + left);
+            stroke_draw(layer, &t->rest, track, cx, cy);
+            stroke_draw(layer, &t->lit, tone, cx, cy);
+        }
         left -= b - a;
     }
 }
@@ -170,21 +216,31 @@ void ui_widget_timers_pause(bool paused)
     }
 }
 
-/* Only the rim's band, as twelve boxes round it: the timer's own box is the whole screen, and its
- * breathing redrew everything under it a dozen times a second. */
+/* Only the pieces' own boxes: the timer's own box is the whole screen, and its breathing (or a
+ * moment more gone by) redrew everything under it. */
+static void timer_invalidate_piece(lv_obj_t *obj, int i)
+{
+    if (!timer_whole[i].px) return;
+    lv_area_t c, a;
+    lv_obj_get_coords(obj, &c);
+    stroke_area(&timer_whole[i], c.x1 + CENTER, c.y1 + CENTER, &a);
+    lv_obj_invalidate_area(obj, &a);
+}
+
 static void timer_invalidate_rim(lv_obj_t *obj)
 {
-    lv_area_t c;
-    lv_obj_get_coords(obj, &c);
-    const float m = TIMER_W + 3;
-    for (int k = 0; k < 12; k++) {
-        float p = k * PI_F / 6, q = (k + 1) * PI_F / 6;
-        float xa = TIMER_R * cosf(p), xb = TIMER_R * cosf(q), ya = TIMER_R * sinf(p), yb = TIMER_R * sinf(q);
-        lv_area_t a = {
-            .x1 = c.x1 + CENTER + (int32_t)floorf(fminf(xa, xb) - m), .y1 = c.y1 + CENTER + (int32_t)floorf(fminf(ya, yb) - m),
-            .x2 = c.x1 + CENTER + (int32_t)ceilf(fmaxf(xa, xb) + m), .y2 = c.y1 + CENTER + (int32_t)ceilf(fmaxf(ya, yb) + m),
-        };
-        lv_obj_invalidate_area(obj, &a);
+    for (int i = 0; i < TIMER_PIECES; i++) timer_invalidate_piece(obj, i);
+}
+
+/* The lit part went from `was` degrees to `now`: the pieces that lie between the two. */
+static void timer_invalidate_span(lv_obj_t *obj, float was, float now)
+{
+    const float lo = fminf(was, now), hi = fmaxf(was, now);
+    float at = 0, a, b;
+    for (int i = 0; i < TIMER_PIECES; i++) {
+        timer_piece(i, &a, &b);
+        if (at <= hi && at + (b - a) >= lo) timer_invalidate_piece(obj, i);
+        at += b - a;
     }
 }
 
@@ -201,13 +257,17 @@ static void timer_tick(lv_timer_t *tm)
 static void timer_delete(lv_event_t *e)
 {
     timer_data_t *t = lv_obj_get_user_data(lv_event_get_target(e));
-    if (t) { wtimer_remove(t->timer); lv_timer_delete(t->timer); lv_free(t); }
+    if (t) { wtimer_remove(t->timer); lv_timer_delete(t->timer); stroke_free(&t->lit); stroke_free(&t->rest); lv_free(t); }
 }
 
 lv_obj_t *timer_create(lv_obj_t *parent)
 {
     lv_obj_t *o = ui_box(parent);
     lv_obj_set_size(o, SCREEN_W, SCREEN_H);
+    if (!timer_whole[0].px) {
+        float a, b;
+        for (int i = 0; i < TIMER_PIECES; i++) { timer_piece(i, &a, &b); stroke_make(&timer_whole[i], a, b); }
+    }
     timer_data_t *t = lv_malloc_zeroed(sizeof(timer_data_t));
     t->left = 1000;
     lv_obj_set_user_data(o, t);
@@ -228,10 +288,14 @@ void timer_set(lv_obj_t *obj, timer_tone_t tone, int16_t left, bool pulse)
         if (pulse) { wtimer_add(t->timer); if (!wtimers_paused) lv_timer_resume(t->timer); }
         else { wtimer_remove(t->timer); lv_timer_pause(t->timer); }
     }
+    const bool recolour = t->tone != tone || t->pulse != pulse;
+    const float was = timer_lit(t->tone, t->left);
     t->tone = tone;
     t->left = left;
     t->pulse = pulse;
-    lv_obj_invalidate(obj);
+    /* drawn again: all of the ring when its colour changes, else only the pieces the lit part moved over */
+    if (recolour) timer_invalidate_rim(obj);
+    else timer_invalidate_span(obj, was, timer_lit(tone, left));
 }
 
 /* ================================================================ Pill */
@@ -1222,6 +1286,15 @@ static void tail_draw(lv_event_t *e)
     lv_draw_triangle(lv_event_get_layer(e), &t);
 }
 
+/* A bubble with the speaker says its words out loud when it is tapped, whatever they are. */
+static void bubble_tapped(lv_event_t *e)
+{
+    bubble_t *b = lv_event_get_user_data(e);
+    const char *text = lv_label_get_text(b->label);
+    if (!text || !text[0] || !strncmp(text, "Zzz", 3)) return;   /* his snore at night is not said (user, 2026-12-04) */
+    hal_speak(text);
+}
+
 void bubble_create(lv_obj_t *parent, bubble_t *b)
 {
     b->tail = ui_box(parent);
@@ -1239,10 +1312,16 @@ void bubble_create(lv_obj_t *parent, bubble_t *b)
     b->label = ui_label(b->root, F_SPEECH, C_ON_COLOR, "");
     lv_obj_set_style_max_width(b->label, 160, 0);
     lv_label_set_long_mode(b->label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_ext_click_area(b->root, 10);   /* a small finger near it counts */
+    lv_obj_add_event_cb(b->root, bubble_tapped, LV_EVENT_CLICKED, b);
     bubble_hide(b);
 }
 
-void bubble_set_speaker(bubble_t *b, bool on) { ui_show(b->speaker, on); }
+void bubble_set_speaker(bubble_t *b, bool on)
+{
+    ui_show(b->speaker, on);
+    lv_obj_update_flag(b->root, LV_OBJ_FLAG_CLICKABLE, on);   /* without the speaker a tap goes to what is under it */
+}
 
 /* How far from the middle the round screen reaches at row y, 6 px in from the rim. */
 static int32_t screen_half(int32_t y)
@@ -1426,26 +1505,26 @@ lv_obj_t *chip_create(lv_obj_t *parent, uint32_t bg, uint32_t fg, const char *te
     return c;
 }
 
-typedef struct { uint32_t color; int32_t radius; } outline_t;
+/* A dotted outline: 8 px dashes with 6 px gaps round a box with round corners, 2 px thick (Figma
+ * Schedule row · Free time). It is drawn once, as a picture of how much of each pixel the dashes
+ * cover, and laid down in its colour: drawn dot by dot (a little round square for every pixel along
+ * every dash) it was some 500 draw tasks a row and most of the day sheet's 65 ms frame on the board
+ * (measured 2026-12-04, tools/bench.py). */
+typedef struct { uint32_t color; int32_t radius; lv_image_dsc_t img; uint8_t *px; } outline_t;
 
-static void outline_draw(lv_event_t *e)
+static void outline_make(outline_t *o, int32_t bw, int32_t bh)
 {
-    lv_obj_t *obj = lv_event_get_target(e);
-    outline_t *o = lv_obj_get_user_data(obj);
-    lv_area_t c;
-    lv_obj_get_coords(obj, &c);
-    float x0 = c.x1 + 1.5f, y0 = c.y1 + 1.5f, x1 = c.x2 - 1.5f, y1 = c.y2 - 1.5f;
-    float r = fminf((float)o->radius, fminf(x1 - x0, y1 - y0) / 2);   /* a big radius: fully round */
-    float w = x1 - x0 - 2 * r, h = y1 - y0 - 2 * r;
-    float per = 2 * (w + h) + 2 * PI_F * r;
-    int n = (int)(per / 14.0f);
-    lv_layer_t *layer = lv_event_get_layer(e);
-    lv_draw_rect_dsc_t d;
-    lv_draw_rect_dsc_init(&d);
-    d.bg_color = COL(o->color);
-    d.radius = 1;
+    if (o->px && o->img.header.w == bw && o->img.header.h == bh) return;   /* still the one it holds */
+    lv_free(o->px);
+    o->px = bw > 0 && bh > 0 ? lv_malloc_zeroed((size_t)bw * bh) : NULL;
+    memset(&o->img, 0, sizeof o->img);
+    if (!o->px) return;
+    const float x0 = 1.5f, y0 = 1.5f, x1 = bw - 1 - 1.5f, y1 = bh - 1 - 1.5f;
+    const float r = fminf((float)o->radius, fminf(x1 - x0, y1 - y0) / 2);   /* a big radius: fully round */
+    const float w = x1 - x0 - 2 * r, h = y1 - y0 - 2 * r;
+    const float per = 2 * (w + h) + 2 * PI_F * r;
+    const int n = (int)(per / 14.0f);
     for (int i = 0; i < n; i++) {
-        /* 8 px dashes, 6 px gaps (Figma Schedule row · Free time) */
         for (float s0 = i * per / n, s = s0; s < s0 + 8; s += 1.0f) {
             float q = s, x, y;
             if (q < w) { x = x0 + r + q; y = y0; }
@@ -1456,21 +1535,61 @@ static void outline_draw(lv_event_t *e)
             else if ((q -= w) < PI_F * r / 2) { float a = q / r; x = x0 + r - r * sinf(a); y = y1 - r + r * cosf(a); }
             else if ((q -= PI_F * r / 2) < h) { x = x0; y = y1 - r - q; }
             else { q -= h; float a = q / r; x = x0 + r - r * cosf(a); y = y0 + r - r * sinf(a); }
-            lv_area_t a = { (int32_t)(x - 1), (int32_t)(y - 1), (int32_t)(x), (int32_t)(y) };
-            if (ui_in_strip(layer, a.x1, a.y1, a.x2, a.y2)) lv_draw_rect(layer, &d, &a);
+            /* a round dot 2 px across, between the same four pixels the little square took */
+            const float cx = floorf(x) - 0.5f, cy = floorf(y) - 0.5f;
+            for (int32_t py = (int32_t)cy - 1; py <= (int32_t)cy + 2; py++) {
+                for (int32_t px = (int32_t)cx - 1; px <= (int32_t)cx + 2; px++) {
+                    if (px < 0 || py < 0 || px >= bw || py >= bh) continue;
+                    const float dx = px - cx, dy = py - cy, cover = 1.5f - sqrtf(dx * dx + dy * dy);
+                    if (cover <= 0) continue;
+                    const uint8_t v = cover >= 1 ? 255 : (uint8_t)(cover * 255);
+                    if (v > o->px[py * bw + px]) o->px[py * bw + px] = v;
+                }
+            }
         }
     }
+    o->img.header.magic = LV_IMAGE_HEADER_MAGIC;
+    o->img.header.cf = LV_COLOR_FORMAT_A8;
+    o->img.header.w = (uint16_t)bw;
+    o->img.header.h = (uint16_t)bh;
+    o->img.header.stride = (uint16_t)bw;
+    o->img.data = o->px;
+    o->img.data_size = (uint32_t)(bw * bh);
+}
+
+static void outline_draw(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target(e);
+    outline_t *o = lv_obj_get_user_data(obj);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t c;
+    lv_obj_get_coords(obj, &c);
+    if (!ui_in_strip(layer, c.x1, c.y1, c.x2, c.y2)) return;
+    outline_make(o, lv_area_get_width(&c), lv_area_get_height(&c));
+    if (!o->px) return;
+    lv_draw_image_dsc_t d;
+    lv_draw_image_dsc_init(&d);
+    d.src = &o->img;
+    d.recolor = COL(o->color);   /* a coverage picture takes its colour from here */
+    d.recolor_opa = LV_OPA_COVER;
+    lv_draw_image(layer, &d, &c);
+}
+
+static void outline_delete(lv_event_t *e)
+{
+    outline_t *o = lv_obj_get_user_data(lv_event_get_target(e));
+    if (o) { lv_free(o->px); lv_free(o); }
 }
 
 lv_obj_t *dotted_outline_create(lv_obj_t *parent, uint32_t color, int32_t radius)
 {
     lv_obj_t *o = ui_box(parent);
-    outline_t *d = lv_malloc(sizeof(outline_t));
+    outline_t *d = lv_malloc_zeroed(sizeof(outline_t));
     d->color = color;
     d->radius = radius;
     lv_obj_set_user_data(o, d);
     lv_obj_add_event_cb(o, outline_draw, LV_EVENT_DRAW_MAIN, NULL);
-    lv_obj_add_event_cb(o, free_user_data, LV_EVENT_DELETE, NULL);
+    lv_obj_add_event_cb(o, outline_delete, LV_EVENT_DELETE, NULL);
     return o;
 }
 
