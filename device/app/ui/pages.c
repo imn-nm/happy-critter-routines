@@ -491,14 +491,6 @@ void chores_page_create(lv_obj_t *page, page_cb_t cb)
     ui_set_text(ch.empty, "Nothing to do right now.\nBiscuit says thanks!");
 }
 
-/* Chores whose window covers now (getActiveWindowChores); done ones stay. */
-static bool chore_now(const day_chore_t *c, int now_min)
-{
-    if (c->from < 0 && c->to < 0) return true;
-    int a = c->from < 0 ? 0 : c->from, b = c->to < 0 ? 24 * 60 - 1 : c->to;
-    return now_min >= a && now_min <= b;
-}
-
 /* A chore's row (List rows, widgets.h): lavender to do with when it's due, a night card with "Done!"
  * and a ticked box when done (a tap on it unchecks it); the younger child's has the name alone. */
 static void chore_card(const day_chore_t *c, int idx, bool picture)
@@ -535,12 +527,16 @@ static int cmp_due(const void *a, const void *b)
     return tx != ty ? tx - ty : *(const int *)a - *(const int *)b;
 }
 
+/* Every chore of the day, as the day's sheet lists them, each with when it is for. (Until
+ * 2026-12-04 only the ones whose time had come were here: before 3 pm a "3 pm to 7 pm" chore was on
+ * the sheet and this page was empty; user.) */
 void chores_page_render(const day_plan_t *p, int now_min, bool picture)
 {
+    (void)now_min;
     char sig[256];
     int n = snprintf(sig, sizeof sig, "%d|%s|", picture, ui_clock());
     for (int i = 0; i < p->nchores && n < (int)sizeof sig - 8; i++)
-        if (chore_now(&p->chores[i], now_min)) n += snprintf(sig + n, sizeof sig - n, "%s%d,", p->chores[i].id, p->chores[i].done);
+        n += snprintf(sig + n, sizeof sig - n, "%s%d,", p->chores[i].id, p->chores[i].done);
     if (!strcmp(sig, ch.sig)) return;
     /* the clock alone moved: only the header changes */
     const char *bar = strchr(sig, '|'), *bar2 = bar ? strchr(bar + 1, '|') : NULL;
@@ -549,7 +545,7 @@ void chores_page_render(const day_plan_t *p, int now_min, bool picture)
     strcpy(ch.sig, sig);
 
     int order[DAY_MAX_CHORES], shown = 0, done = 0;
-    for (int i = 0; i < p->nchores; i++) if (chore_now(&p->chores[i], now_min)) order[shown++] = i;
+    for (int i = 0; i < p->nchores; i++) order[shown++] = i;
     sort_plan = p;
     qsort(order, (size_t)shown, sizeof(int), cmp_due);
     /* the finished ones above (Figma Chores · One done), then the ones to do by when they're due,
