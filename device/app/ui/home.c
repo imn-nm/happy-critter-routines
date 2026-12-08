@@ -388,11 +388,12 @@ void home_pause(bool dark)
 static void steps_style(lv_obj_t *card, float d)
 {
     float ad = fabsf(d), near = fminf(ad, 1.0f), far = fmaxf(0.0f, ad - 1.0f);
-    int32_t w = (int32_t)lroundf(348 - 47 * near);
+    float size = 1.0f - ui_wheel_rest * (1.0f - near);   /* its size waits for the list to rest */
+    int32_t w = (int32_t)lroundf(348 - 47 * size);
     if (lv_obj_get_width(card) != w) {
         lv_obj_set_width(card, w);
         lv_obj_t *l = lv_obj_get_child(card, 1);
-        const lv_font_t *f = near < 0.5f ? &font_pop600_24 : F_DETAIL;   /* the words switch half way out */
+        const lv_font_t *f = size < 0.5f ? &font_pop600_24 : F_DETAIL;   /* the words switch half way out */
         if (lv_obj_get_style_text_font(l, 0) != f) {
             lv_obj_set_style_text_font(l, f, 0);
             lv_obj_set_style_max_height(l, 2 * lv_font_get_line_height(f) - 2, 0);   /* two lines at most */
@@ -891,7 +892,9 @@ void home_render(const home_view_t *v)
 
     /* ---- Biscuit's words: beside his head, under whatever the header shows ---- */
     const char *say = v->say[0] ? v->say : v->say_top;
-    if (say[0] && pet_on) {
+    /* no bubble over him any more (user, 2026-12-08: "remove the speech bubbles on the screen for the
+     * pet"); the words still reach here, so it is one line to bring back */
+    if (0 && say[0] && pet_on) {
         int32_t below = 128;
         if (!v->clock) {
             lv_obj_update_layout(h.hdr.root);

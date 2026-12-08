@@ -285,6 +285,9 @@ lv_obj_t *list_row_create(lv_obj_t *slot, lrow_kind_t kind, bool picture, const 
 void list_row_set_day(lv_obj_t *card);
 /* For wheel_list_t.style: d is how many rows the row is from the line. */
 void list_row_style(lv_obj_t *card, float d);
+/* For a style: 0 while the wheel being styled moves, 1 at rest. A row's SIZE should follow
+ * 1 - ui_wheel_rest * (1 - nearness), so nothing is resized pixel by pixel as the list goes by. */
+extern float ui_wheel_rest;
 /* The row's Checkbox, or NULL. */
 lv_obj_t *list_row_box(lv_obj_t *card);
 /* A chore's row ticked where it is: lavender drifts to a night card, the picture and name go quiet,
@@ -329,6 +332,8 @@ typedef struct {
     /* when set, it styles each row instead: d is how many rows the row is from the line (signed) */
     void (*style)(lv_obj_t *card, float d);
     int32_t grab_y;          /* where the list was when a finger took it */
+    int16_t rest;            /* 0 moving .. 256 at rest: how much of its bigger size the target row has */
+    int16_t target;          /* the row the list rests on or is turning to */
 } wheel_list_t;
 void wheel_list_create(lv_obj_t *parent, wheel_list_t *w, int32_t x, int32_t y, int32_t width, int32_t height,
                        int32_t focus_y, int32_t row_h);

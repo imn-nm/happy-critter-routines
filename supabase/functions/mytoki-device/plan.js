@@ -105,6 +105,7 @@ var TIARA = [
   "yyyyyyyyyyyy"
 ];
 var FLOWER = [".cc.", "cYYc", "cYYc", ".cc."];
+var STAR = ["...Y...", "..YYY..", "YYYYYYY", ".YYYYY.", ".YYyYY.", "YY...YY"];
 var MEDAL = [".yyy.", "yYYYy", "yYFYy", "yYYYy", ".yyy."];
 var CAPE_ICON = ["XXYYXX", "XXXXXX", ".XXXXXX", ".XXXXXX", "XXXXXXX", "XXXXXXXX", "xXxXxXxX"];
 var PILE = { head: -20, neck: -11, face: -5 };
@@ -242,6 +243,51 @@ var ACCESSORIES = {
       row(p, 12, a, b, "n");
     }
   },
+  // A tall slate top hat with a red band and a flat brim.
+  tophat: {
+    slot: "head",
+    name: "Top hat",
+    draw(p, v) {
+      if (v === "sleep") {
+        p.stamp([".vvvv.", ".vvvv.", ".XXXX.", "vvvvvv"], PILE.head, 17);
+        return;
+      }
+      const dx = v === "front" ? 0 : 1;
+      for (let y = 1; y <= 8; y++) {
+        row(p, y, 6 + dx, 15 + dx, "v");
+        p.set(7 + dx, y, "V");
+      }
+      row(p, 0, 7 + dx, 14 + dx, "v");
+      row(p, 9, 6 + dx, 15 + dx, "X");
+      row(p, 10, 6 + dx, 15 + dx, "x");
+      row(p, 11, 3 + dx, 18 + dx, "v");
+      row(p, 12, 2 + dx, 19 + dx, "k");
+    }
+  },
+  // A brown cowboy hat: a dented crown, a band, and a wide brim that curls up at the ends.
+  cowboy: {
+    slot: "head",
+    name: "Cowboy hat",
+    draw(p, v) {
+      if (v === "sleep") {
+        p.stamp(["..UUU..", "..aaa..", "uUUUUUu", ".uuuuu."], PILE.head, 17);
+        return;
+      }
+      const dx = v === "front" ? 0 : 1;
+      row(p, 4, 7 + dx, 9 + dx, "U");
+      row(p, 4, 12 + dx, 14 + dx, "U");
+      row(p, 5, 6 + dx, 15 + dx, "U");
+      for (let y = 6; y <= 8; y++) row(p, y, 5 + dx, 16 + dx, "U");
+      row(p, 9, 5 + dx, 16 + dx, "a");
+      row(p, 10, 5 + dx, 16 + dx, "u");
+      row(p, 11, 0 + dx, 21 + dx, "U");
+      row(p, 12, 1 + dx, 20 + dx, "u");
+      for (const x of [-1 + dx, 22 + dx]) {
+        p.set(x, 10, "U");
+        p.set(x, 11, "u");
+      }
+    }
+  },
   specs: {
     slot: "face",
     name: "Round specs",
@@ -296,6 +342,47 @@ var ACCESSORIES = {
       }
       row(p, 16, l + 6, r - 1, "k");
       if (v === "side") row(p, 16, r + 6, 21, "k");
+    }
+  },
+  // A hero's mask: a blue band across the eyes with a hole for each.
+  mask: {
+    slot: "face",
+    name: "Hero mask",
+    draw(p, v) {
+      if (v === "sleep") {
+        p.stamp(["NNNNNNN", "N.NNN.N"], PILE.face - 1, 19);
+        return;
+      }
+      const [l, r] = v === "front" ? [4, 14] : [2, 11];
+      const end = v === "front" ? r + 5 : 21;
+      for (let y = 15; y <= 20; y++) {
+        for (let x = l - 2; x <= end; x++) {
+          const eye = y >= 16 && y <= 19 && (x >= l && x <= l + 3 || x >= r && x <= r + 3);
+          if (!eye) p.set(x, y, y === 20 ? "n" : "N");
+        }
+      }
+      p.set(l - 3, 15, "N");
+      p.set(l - 3, 16, "N");
+      if (v === "front") {
+        p.set(end + 1, 15, "N");
+        p.set(end + 1, 16, "N");
+      }
+    }
+  },
+  // Star-shaped shades in gold.
+  stars: {
+    slot: "face",
+    name: "Star shades",
+    draw(p, v) {
+      if (v === "sleep") {
+        p.stamp([".Y...Y.", "YYY.YYY", ".Y...Y."], PILE.face - 1, 18);
+        return;
+      }
+      const [l, r] = v === "front" ? [3, 13] : [1, 10];
+      p.stamp(STAR, l, 15);
+      p.stamp(STAR, r, 15);
+      for (let x = l + 7; x < r; x++) p.set(x, 17, "y");
+      if (v === "side") for (let x = r + 7; x <= 21; x++) p.set(x, 17, "y");
     }
   },
   scarf: {
@@ -370,6 +457,47 @@ var ACCESSORIES = {
       }
       row(p, 26, 7, 20, "X");
       p.set(8, 26, "Y");
+    }
+  },
+  // A striped necktie: a knot at the collar and a blade that widens to a point.
+  tie: {
+    slot: "neck",
+    name: "Tie",
+    draw(p, v) {
+      if (v === "sleep") {
+        p.stamp([".NN.", "NnNn", ".NN."], PILE.neck, 18);
+        return;
+      }
+      const cx = v === "front" ? 10 : 8;
+      row(p, 26, cx - 1, cx + 2, "n");
+      row(p, 27, cx, cx + 1, "N");
+      for (let y = 28; y <= 34; y++) {
+        const wide = y >= 30 ? 1 : 0;
+        for (let x = cx - wide; x <= cx + 1 + wide; x++) p.set(x, y, (x + y) % 3 === 0 ? "n" : "N");
+      }
+      row(p, 35, cx, cx + 1, "N");
+    }
+  },
+  // A string of pearls that dips in the middle, with a pink drop.
+  pearls: {
+    slot: "neck",
+    name: "Pearls",
+    draw(p, v) {
+      if (v === "sleep") {
+        p.stamp(["F.F.F.F", ".F.P.F."], PILE.neck - 1, 19);
+        return;
+      }
+      const [a, b] = v === "front" ? [4, 17] : [6, 20];
+      const mid = (a + b) / 2;
+      for (let x = a; x <= b; x++) {
+        const dip = Math.round(2 * (1 - Math.abs(x - mid) / ((b - a) / 2)));
+        p.set(x, 26 + dip, x % 2 ? "q" : "F");
+      }
+      const cx = Math.round(mid);
+      p.set(cx, 29, "P");
+      p.set(cx, 30, "P");
+      p.set(cx - 1, 29, "P");
+      p.set(cx + 1, 29, "P");
     }
   }
 };
@@ -4012,4 +4140,4 @@ export {
   resolvePetId,
   toPSTDateString
 };
-export const PLAN_REV = "36f7c96fe4";
+export const PLAN_REV = "85be5c8282";

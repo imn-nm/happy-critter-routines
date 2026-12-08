@@ -552,7 +552,7 @@ static const lv_image_dsc_t *hill_image_at(int32_t top)
     uint8_t *hill_px = pic->px;
     lv_image_dsc_t *hill_img = &pic->img;
     const float cx = CENTER, cy = 146.5f, A = 400.0f, B = 146.5f;
-    const float fr = (C_HILL >> 16) & 0xFF, fg = (C_HILL >> 8) & 0xFF, fb = C_HILL & 0xFF;
+    const float fr = 0, fg = 0, fb = 0;   /* the drawer is black, with the hill's hairline (user, 2026-12-08; it was bg/hill) */
     const float lr = (C_HILL_LINE >> 16) & 0xFF, lg = (C_HILL_LINE >> 8) & 0xFF, lb = C_HILL_LINE & 0xFF;
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < SCREEN_W; x++) {
@@ -1837,9 +1837,16 @@ static void box_size(lv_obj_t *box, int32_t d)
     if (tick) lv_obj_center(tick);
 }
 
+float ui_wheel_rest = 1.0f;
+static bool wheel_fresh;   /* a list just filled: lay every row out, whatever size it has */
+
 void list_row_style(lv_obj_t *card, float d)
 {
-    float ad = fabsf(d), k = fminf(ad, 1.0f), far = fmaxf(0.0f, ad - 2.0f);
+    float ad = fabsf(d), kf = fminf(ad, 1.0f), far = fmaxf(0.0f, ad - 2.0f);
+    /* its size: Edge for every row while the list moves, Center for the row on the line once it rests
+     * (ui_wheel_rest). Sized by where it is, every part stepped a pixel at its own moment and the
+     * rows shook as they went by (user, 2026-12-08: "the pills jitter and look weird while scrolling"). */
+    float k = 1.0f - ui_wheel_rest * (1.0f - kf);
     intptr_t f = (intptr_t)lv_obj_get_user_data(card);
     bool pic = f & LROW_F_PIC, day = f & LROW_F_DAY;
     int32_t b = lv_obj_get_style_border_width(card, 0);
@@ -1856,7 +1863,7 @@ void list_row_style(lv_obj_t *card, float d)
     int32_t pull = pic ? LROW_PIC_PULL : LROW_PULL;
     int32_t ty = (int32_t)lroundf((d > 0 ? -1 : 1) * pull * fmaxf(0.0f, ad - 1.0f));
     if (lv_obj_get_style_translate_y(card, 0) != ty) lv_obj_set_style_translate_y(card, ty, 0);
-    if (lv_obj_get_width(card) != w || lv_obj_get_height(card) != hc + 2 * b) {
+    if (wheel_fresh || lv_obj_get_width(card) != w || lv_obj_get_height(card) != hc + 2 * b) {
         lv_obj_set_size(card, w, hc + 2 * b);
         int32_t cw = w - 2 * b;                                   /* the inside width */
         int32_t in = pic ? (int32_t)lroundf(20 - 2 * k) : 24;      /* to the icon, inside the outline */
@@ -1910,7 +1917,7 @@ void list_row_style(lv_obj_t *card, float d)
     }
     /* the row fades as one: 70 % (younger 60 %) a row away, then out */
     float edge = pic ? 0.4f : 0.3f;
-    ui_row_fade(card, (lv_opa_t)(255 * (1.0f - edge * k) * fmaxf(0.0f, 1.0f - far / 0.6f)));
+    ui_row_fade(card, (lv_opa_t)(255 * (1.0f - edge * kf) * fmaxf(0.0f, 1.0f - far / 0.6f)));
 }
 
 /* ================================================================ Checkbox */
@@ -2175,6 +2182,8 @@ static void wheel_apply(lv_obj_t *list)
         lv_area_t a;
         lv_obj_get_coords(slot, &a);
         float d = ((a.y1 + a.y2) / 2.0f - line) / (float)w->row_h;
+        /* only the row the list is going to (or rests on) takes the bigger size, by the clock, not by where it is */
+        ui_wheel_rest = (int)i == w->target ? w->rest / 256.0f : 0.0f;
         if (w->style) { w->style(card, d); continue; }
         float ad = fminf(fabsf(d), WHEEL_FAR);
         float scale = 1.0f - w->shrink * ad;
@@ -2185,6 +2194,33 @@ static void wheel_apply(lv_obj_t *list)
         if (lv_obj_get_style_opa(card, 0) != opa) lv_obj_set_style_opa(card, opa, 0);
         if (lv_obj_get_style_translate_y(card, 0) != ty) lv_obj_set_style_translate_y(card, ty, 0);
     }
+    ui_wheel_rest = 1.0f;
+}
+
+/* Moving or at rest: the rows keep one size while the list moves, and the one that lands on the line
+ * grows into its Center size once it is there (and gives it up as the list is taken again). */
+static void rest_exec(void *obj, int32_t v)
+{
+    wheel_list_t *w = lv_obj_get_user_data(obj);
+    if (!w) return;
+    w->rest = (int16_t)v;
+    wheel_apply(obj);
+}
+
+static void wheel_rest(wheel_list_t *w, bool rest, bool anim)
+{
+    int32_t to = rest ? 256 : 0;
+    lv_anim_delete(w->list, rest_exec);
+    if (w->rest == to) return;
+    if (!anim) { w->rest = (int16_t)to; return; }
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, w->list);
+    lv_anim_set_exec_cb(&a, rest_exec);
+    lv_anim_set_values(&a, w->rest, to);
+    lv_anim_set_duration(&a, rest ? 200 : 90);
+    lv_anim_set_path_cb(&a, ui_path_out);
+    lv_anim_start(&a);
 }
 
 static void wheel_scroll(lv_event_t *e) { wheel_apply(lv_event_get_target(e)); }
@@ -2199,7 +2235,10 @@ static void wheel_grabbed(lv_event_t *e)
     wheel_list_t *w = lv_obj_get_user_data(list);
     lv_indev_t *in = lv_indev_active();
     /* a finger's begin has no parameter (LVGL's own scroll animations pass themselves) */
-    if (w && !lv_event_get_param(e) && in && lv_indev_get_scroll_obj(in) == list) w->grab_y = lv_obj_get_scroll_y(list);
+    if (w && !lv_event_get_param(e) && in && lv_indev_get_scroll_obj(in) == list) {
+        w->grab_y = lv_obj_get_scroll_y(list);
+        wheel_rest(w, false, true);
+    }
 }
 
 static void wheel_released(lv_event_t *e)
@@ -2223,6 +2262,8 @@ void wheel_list_create(lv_obj_t *parent, wheel_list_t *w, int32_t x, int32_t y, 
     w->fade = WHEEL_FADE;
     w->style = NULL;
     w->grab_y = 0;
+    w->rest = 256;
+    w->target = 0;
     w->list = ui_box(parent);
     lv_obj_set_pos(w->list, x, y);
     lv_obj_set_size(w->list, width, height);
@@ -2260,6 +2301,12 @@ static void turn_exec(void *obj, int32_t v)
     lv_obj_scroll_to_y(obj, v, LV_ANIM_OFF);
 }
 
+static void turn_done(lv_anim_t *a)
+{
+    wheel_list_t *w = lv_obj_get_user_data(a->var);
+    if (w) { w->target = (int16_t)wheel_list_current(w); wheel_rest(w, true, true); }
+}
+
 static int wheel_clamp(wheel_list_t *w, int i)
 {
     lv_obj_update_layout(w->list);
@@ -2281,7 +2328,14 @@ void wheel_list_turn(wheel_list_t *w, int i, uint32_t delay_ms)
     i = wheel_clamp(w, i);
     int32_t from = lv_obj_get_scroll_y(w->list), to = (int32_t)i * w->row_h;
     wheel_stop(w);
-    if (from == to) { wheel_apply(w->list); return; }
+    if (from == to) { w->target = (int16_t)i; wheel_rest(w, true, true); wheel_apply(w->list); return; }
+    if (w->target == i || w->rest < 96) {
+        /* a finger let go (the rows are all one size by now), or back to the same row: the row it is
+         * going to starts growing at once, so it is full size as it arrives (user, 2026-12-08:
+         * "it should scale up sooner/faster so it's more seamless") */
+        if (w->target != i) { lv_anim_delete(w->list, rest_exec); w->rest = 0; w->target = (int16_t)i; }
+        wheel_rest(w, true, true);
+    } else wheel_rest(w, false, true);   /* turned by the app: the row on the line gives its size up first, the new one grows as it lands (turn_done) */
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, w->list);
@@ -2290,6 +2344,7 @@ void wheel_list_turn(wheel_list_t *w, int i, uint32_t delay_ms)
     lv_anim_set_duration(&a, 420);
     lv_anim_set_delay(&a, delay_ms);
     lv_anim_set_path_cb(&a, ui_path_settle);
+    lv_anim_set_completed_cb(&a, turn_done);
     /* not applied at once: started as a finger lets go, the input device still holds the list then,
      * and turn_exec would take that for a finger taking over */
     lv_anim_set_early_apply(&a, false);
@@ -2301,8 +2356,14 @@ void wheel_list_focus(wheel_list_t *w, int i, bool anim)
     if (anim) { wheel_list_turn(w, i, 0); return; }
     i = wheel_clamp(w, i);
     wheel_stop(w);
+    w->target = (int16_t)i;
+    wheel_rest(w, true, false);
     lv_obj_scroll_to_y(w->list, (int32_t)i * w->row_h, LV_ANIM_OFF);
+    /* rows that keep their size are not laid out again on the way here, as they used to be: do it
+     * once now that the list has its real width (a two-line name sat low in its pill otherwise) */
+    wheel_fresh = true;
     wheel_apply(w->list);
+    wheel_fresh = false;
 }
 
 void wheel_list_set_focus(wheel_list_t *w, int32_t focus_y)

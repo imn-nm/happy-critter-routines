@@ -208,9 +208,9 @@ static lv_obj_t *shade(lv_obj_t *parent, int32_t y, int32_t h, bool down)
  *  - In the middle, on the rug: the child's pet, sitting still, wearing what is chosen.
  *  - Behind it at either side: the other two, smaller, with nothing on (what is chosen is the chosen
  *    pet's only). A tap on one, or a swipe, makes it the child's pet: round and round.
- *  - At the top: what the pet can wear, a row of Choices (72 black circles; the chosen one with a lime
- *    ring; "Nothing" a dashed empty one) with an arrow at each end; the arrows turn through Hat, Face
- *    and Neck, and the title says which. A row with more than three choices scrolls sideways.
+ *  - At the top: the title says which kind (Hat, Face, Neck) with an arrow either side of it to turn
+ *    through them; under it what the pet can wear, a row of five Choices (62 black circles; the chosen
+ *    one with a lime ring; "Nothing" a dashed empty one). A row with more than five scrolls sideways.
  *  - Under the pet: its colours as small circles.
  * No page dots, no names. The Home button puts it away. (user, 2026-12-08: "the main buddy page should
  * have the selected pet in the center, with accessory options at the top, the other two pets should
@@ -218,12 +218,13 @@ static lv_obj_t *shade(lv_obj_t *parent, int32_t y, int32_t h, bool down)
  * selected pet".) */
 enum { EP_HAT, EP_FACE, EP_NECK, EP_COUNT };
 static const char *const EP_TITLE[EP_COUNT] = { "Hat", "Face", "Neck" };
-#define CHOICE_D 72
-#define CHOICE_GAP 16
-#define CHOICES_Y 98        /* right under the title: at 126 they covered the pet's head, and the hat being chosen (audit, 2026-12-02) */
-#define CHOICES_W 256       /* between the arrows: three choices and a peek of the next */
-#define ARROW_D 54
-#define ARROW_X 34
+#define CHOICE_D 62         /* five across (they were 72, three between the arrows; user, 2026-12-08) */
+#define CHOICE_GAP 10
+#define CHOICES_Y 110       /* under the title and its arrows, with air between (98 was tight; user, 2026-12-08) */
+#define CHOICES_W 350       /* five choices */
+#define ARROW_D 44          /* the arrows, either side of the title: they turn through Hat, Face, Neck */
+#define ARROW_OUT 62        /* ...their near edges this far from the middle */
+#define ARROW_Y 45
 #define BUDDY_LOWER 5       /* cells the pet sits below Home's height */
 #define BUDDY_FEET_Y 352    /* where the pets sit: the rug */
 #define BUDDY_BACK_CELL 2   /* px to a cell for the two at the back (the child's own: PET_PITCH, 3.6) */
@@ -379,14 +380,14 @@ static void editor_controls(void)
             lv_obj_t *b = choice(row, worn == a, false, on_item, a);
             /* its own picture, as it sits on the pet, in the middle of the circle (they were line icons
              * that only hinted at it: a sun for the straw hat, a shield for the cape; 2026-12-08) */
-            lv_obj_t *ic = pet_acc_create(b, a, 44);
+            lv_obj_t *ic = pet_acc_create(b, a, 38);
             lv_obj_update_layout(ic);
             lv_obj_center(ic);
             lv_obj_add_flag(ic, LV_OBJ_FLAG_EVENT_BUBBLE);
             if (worn == a) chosen = b;
             n++;
         }
-        /* three fit between the arrows; more scroll sideways, the chosen one in view */
+        /* five fit across; more scroll sideways, the chosen one in view */
         int32_t w = n * CHOICE_D + (n - 1) * CHOICE_GAP, vw = w < CHOICES_W ? w : CHOICES_W;
         lv_obj_set_size(row, vw, CHOICE_D + 6);
         lv_obj_set_pos(row, CENTER - vw / 2, CHOICES_Y - 3);
@@ -399,12 +400,14 @@ static void editor_controls(void)
             if (chosen) { lv_obj_update_layout(row); lv_obj_scroll_to_view(chosen, LV_ANIM_OFF); }
         }
     }
-    /* the arrows, at the ends of the top row, round from the last page to the first */
+    /* the arrows, either side of the title, so it reads as "which kind": round from the last to the first */
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *nb = side_button_create(pl.editor, i == 0, "go");
-        lv_obj_set_pos(nb, i == 0 ? ARROW_X : SCREEN_W - ARROW_X - ARROW_D, CHOICES_Y + (CHOICE_D - ARROW_D) / 2);
-        lv_obj_t *ic = lv_obj_get_child(nb, 0);
-        if (i == 0) { lv_image_set_pivot(ic, 13, 13); lv_image_set_rotation(ic, 1800); }
+        /* a chevron each way, drawn as they are (the play triangle turned round came out clipped and off
+         * its middle; user, 2026-12-08) */
+        lv_obj_t *nb = side_button_create(pl.editor, i == 0, i == 0 ? "chevron-left" : "chevron");
+        lv_obj_set_size(nb, ARROW_D, ARROW_D);
+        lv_obj_set_pos(nb, i == 0 ? CENTER - ARROW_OUT - ARROW_D : CENTER + ARROW_OUT, ARROW_Y);
+        lv_obj_center(lv_obj_get_child(nb, 0));
         lv_obj_add_event_cb(nb, on_page_arrow, LV_EVENT_CLICKED, (void *)(intptr_t)(i == 0 ? -1 : 1));
     }
     /* no "Press when done" and no cue: the Home button puts it away, as it does everything (user, 2026-12-02) */

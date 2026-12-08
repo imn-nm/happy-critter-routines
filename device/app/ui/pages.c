@@ -33,6 +33,9 @@ const char *reward_icon(const char *icon)
 #define SHOP_AWN_Y 134       /* the awning's rod, 9 px under the header's pill */
 #define SHOP_WALL_Y 136      /* the pinstripes: from here, 295 px down */
 #define SHOP_WALL_H 295
+/* The shop's two colours beside the plum: warm ones, so the page isn't all purple. */
+#define SHOP_AWNING 0xE9A586
+#define SHOP_STRIPE 0xEAB5DE
 #define AWN_ROD 3
 #define AWN_BAND 16
 #define AWN_SCALLOP 36       /* a scallop's width (13 across the screen) */
@@ -85,7 +88,7 @@ static void fill(lv_layer_t *l, int32_t x0, int32_t y0, int32_t x1, int32_t y1, 
     lv_draw_rect(l, &d, &a);
 }
 
-/* The wall: 7 px pinstripes, pink then chip, 14 px apart, at 14 %. Nothing but the black screen is
+/* The wall: 7 px pinstripes, a warm stripe then chip, 14 px apart, at 14 %. Nothing but the black screen is
  * behind them, so they are a solid picture in the colours 14 % of each over black comes to: one
  * band of the wall, made once and repeated down it. As 67 see-through boxes they were blended
  * pixel by pixel, and as 67 solid ones they were still 500 draw tasks a frame: 25 ms and 18 ms of
@@ -98,7 +101,7 @@ static void wall_make(void)
     if (wall_img.data) return;
     uint16_t *px = lv_malloc((size_t)SCREEN_W * WALL_BAND * 2);
     if (!px) return;
-    const uint16_t pink = lv_color_to_u16(lv_color_mix(COL(C_PINK), COL(C_SCREEN), 36));
+    const uint16_t pink = lv_color_to_u16(lv_color_mix(lv_color_hex(SHOP_STRIPE), COL(C_SCREEN), 36));
     const uint16_t chip = lv_color_to_u16(lv_color_mix(COL(C_CHIP), COL(C_SCREEN), 36));
     for (int32_t y = 0; y < WALL_BAND; y++)
         for (int32_t x = 0; x < SCREEN_W; x++) px[y * SCREEN_W + x] = (x + 1) % 14 < 7 ? pink : chip;   /* the first stripe starts a pixel off the left edge */
@@ -139,7 +142,7 @@ static void awning_draw(lv_event_t *e)
     for (int32_t x = a.x1 - 1, k = 0; x < a.x2; x += AWN_SCALLOP, k++)   /* the shadow, 4 px down */
         fill(l, x, y + AWN_BAND - r + 4, x + AWN_SCALLOP - 1, y + AWN_BAND + r + 3, C_SCREEN, 150, LV_RADIUS_CIRCLE);
     for (int32_t x = a.x1 - 1, k = 0; x < a.x2; x += AWN_SCALLOP, k++) {
-        uint32_t c = k % 2 ? C_CHIP : C_SYSTEM;   /* Figma Awning: lavender and bg/chip (user, 2026-10-22) */
+        uint32_t c = k % 2 ? C_CHIP : SHOP_AWNING;
         fill(l, x, y, x + AWN_SCALLOP - 1, y + AWN_BAND - 1, c, LV_OPA_COVER, 0);
         fill(l, x, y + AWN_BAND - r, x + AWN_SCALLOP - 1, y + AWN_BAND + r - 1, c, LV_OPA_COVER, LV_RADIUS_CIRCLE);
     }
@@ -394,12 +397,12 @@ void rewards_page_parallax(float t)
  * rest below; more scroll up. Tap a chore to tick it. */
 #define CH_TOP 67            /* the list reaches up behind the header; rows scroll under it */
 #define CH_FADE_Y 67         /* the fade behind the header */
-#define CH_FOCUS 256
+#define CH_FOCUS 233         /* the middle of the screen (user, 2026-12-08); was 256 */
 #define CH_PIC_FOCUS 233
 /* with nothing finished yet there is no row above the line, so the line moves up under the header:
  * the list starts there instead of under an empty band, and a third row fits (audit, 2026-12-02) */
-#define CH_FOCUS_TOP 190
-#define CH_PIC_FOCUS_TOP 186
+#define CH_FOCUS_TOP 233     /* the first row too, since 2026-12-08 (were 190 and 186) */
+#define CH_PIC_FOCUS_TOP 233
 
 static struct {
     page_cb_t on_done;
@@ -483,7 +486,7 @@ void chores_page_create(lv_obj_t *page, page_cb_t cb)
     ch.page = page;
     wheel_list_create(page, &ch.wl, 0, CH_TOP, SCREEN_W, SCREEN_H - CH_TOP, CH_FOCUS - CH_TOP, LROW_STEP);
     ch.wl.style = list_row_style;
-    list_fade_create(page, CH_FADE_Y);
+    top_fade_create(page, 128, 176);   /* black down past the count under the title, now that the row over the line reaches up to it */
     header_create(page, &ch.head);
     ch.empty = note_create(page, 200);
     ui_set_text(ch.empty, "Nothing to do right now.\nBiscuit says thanks!");

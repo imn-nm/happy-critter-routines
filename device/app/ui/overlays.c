@@ -190,8 +190,10 @@ typedef struct { int task, chore; int16_t start, end; row_state_t state; } srow_
 /* Figma "My day · Today's schedule" (1460:9008): the row now on the line at y 233..316 (Center, 83 with
  * its outline), the others Edge rows 12 apart (List rows, widgets.h). The younger child's (Picture
  * rows): the row now at 239..335. Black over the top down to y 103, clear by 169. */
-#define SCHED_FOCUS 275
-#define SCHED_PIC_FOCUS 287
+/* the row on the line in the middle of the screen (user, 2026-12-08: "the highlighted item should be
+ * vertically centered"); it was at 275 (287) */
+#define SCHED_FOCUS 233
+#define SCHED_PIC_FOCUS 233
 #define SCHED_FADE_BLACK 103
 #define SCHED_FADE_CLEAR 169
 
@@ -556,7 +558,15 @@ static struct {
 } ot;
 
 /* every row on the line: no Edge rows here (Figma Task · Other things to finish) */
-static void others_style(lv_obj_t *card, float d) { (void)d; list_row_style(card, 0); }
+/* every row its full size, moving or not */
+static void others_style(lv_obj_t *card, float d)
+{
+    (void)d;
+    float rest = ui_wheel_rest;
+    ui_wheel_rest = 1.0f;
+    list_row_style(card, 0);
+    ui_wheel_rest = rest;
+}
 
 static void on_other(lv_event_t *e)
 {
