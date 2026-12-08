@@ -59,14 +59,20 @@ typedef enum {
     PET_ACC_BEANIE = 5,
     PET_ACC_TIARA = 6,
     PET_ACC_WIZARD = 7,
-    PET_ACC_SPECS = 8,
-    PET_ACC_HEARTS = 9,
-    PET_ACC_SHADES = 10,
-    PET_ACC_SCARF = 11,
-    PET_ACC_BOWTIE = 12,
-    PET_ACC_MEDAL = 13,
-    PET_ACC_CAPE = 14,
-    PET_ACC_COUNT = 15
+    PET_ACC_TOPHAT = 8,
+    PET_ACC_COWBOY = 9,
+    PET_ACC_SPECS = 10,
+    PET_ACC_HEARTS = 11,
+    PET_ACC_SHADES = 12,
+    PET_ACC_MASK = 13,
+    PET_ACC_STARS = 14,
+    PET_ACC_SCARF = 15,
+    PET_ACC_BOWTIE = 16,
+    PET_ACC_MEDAL = 17,
+    PET_ACC_CAPE = 18,
+    PET_ACC_TIE = 19,
+    PET_ACC_PEARLS = 20,
+    PET_ACC_COUNT = 21
 } pet_acc_t;
 
 typedef struct {

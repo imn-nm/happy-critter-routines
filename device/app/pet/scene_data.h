@@ -3,6 +3,6 @@
 #include "led.h"
 
 /* The rooms as pictures: the first seven in the order of pet_scene_t, then the bedroom at dawn and
- * the bath game's room (no tub of its own). */
-enum { SCENE_ROOM_DEN, SCENE_ROOM_GARDEN, SCENE_ROOM_BATH, SCENE_ROOM_KITCHEN, SCENE_ROOM_STUDY, SCENE_ROOM_PLAYROOM, SCENE_ROOM_BEDROOM, SCENE_ROOM_BEDROOM_DAWN, SCENE_ROOM_BATH_GAME, SCENE_ROOM_COUNT };
+ * the bath game's room (no tub of its own), and My buddy's dressing room. */
+enum { SCENE_ROOM_DEN, SCENE_ROOM_GARDEN, SCENE_ROOM_BATH, SCENE_ROOM_KITCHEN, SCENE_ROOM_STUDY, SCENE_ROOM_PLAYROOM, SCENE_ROOM_BEDROOM, SCENE_ROOM_BEDROOM_DAWN, SCENE_ROOM_BATH_GAME, SCENE_ROOM_DRESSING, SCENE_ROOM_COUNT };
 extern const led_backdrop_t scene_rooms[SCENE_ROOM_COUNT];

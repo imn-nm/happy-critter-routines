@@ -49,6 +49,8 @@ typedef struct {
     bool solid;         /* MyToki 2: plain pixel art, full squares (no LED dots) */
     uint8_t room_fade;  /* MyToki 2: the room behind him faded towards bg (0 = as it is, 179 = at 30%);
                          * he stays solid */
+    uint8_t room;       /* 0: the room his clip plays in; else that picture + 1 (scene_data.h: My buddy's
+                         * dressing room) */
 } pet_look_t;
 
 /* MyToki 2 (Figma "Scene"): Biscuit is the same size in every room, 3.609 px per cell, the room
@@ -115,6 +117,14 @@ pet_activity_t pet_pick_free_time_activity(void);
 
 /* Change the scene's size (the waiting clock's room is a little smaller). */
 void pet_set_size(lv_obj_t *pet, int32_t diameter);
+
+/* Any character sitting still (Idle's first frame, in one of its colours; `dressed`: wearing what the
+ * child's pet wears), `cell` px per pixel, on a clear ground: the others behind the child's own in My buddy. */
+lv_obj_t *pet_still_create(lv_obj_t *parent, int character, int colour, int cell, bool dressed);
+
+/* What an accessory looks like, as it sits on the child's pet facing us, alone on a clear ground and
+ * sized to about `box` px (whole px to a cell): the picture in a Choice. */
+lv_obj_t *pet_acc_create(lv_obj_t *parent, int acc, int box);
 
 /* The pet's face as plain pixel art, `cell` px per pixel, on `bg` (the Play pill, the wheel's hub). */
 lv_obj_t *pet_face_create(lv_obj_t *parent, int cell, lv_color_t bg);

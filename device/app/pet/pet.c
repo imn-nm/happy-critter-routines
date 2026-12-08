@@ -392,6 +392,7 @@ static void render(pet_t *p)
      * bedroom at dawn for waking up and getting dressed (and once Sleepy's night is over). The old
      * rooms drawn on his own grid (pet_room, pet_room_walls, the bedroom's frames) are not used. */
     int room_pic = (int)scene;
+    if (p->look.room) room_pic = p->look.room - 1;   /* a room of the caller's own (My buddy's dressing room) */
     if (scene == PET_SCENE_BEDROOM) {
         int t = p->playing == PET_CLIP_SLEEPY ? p->frame - pet_clips[PET_CLIP_SLEEPY].loop_end : -1;
         if (room_clip == PET_CLIP_WAKE_UP || room_clip == PET_CLIP_GET_DRESSED || t >= 0) room_pic = SCENE_ROOM_BEDROOM_DAWN;
@@ -765,6 +766,87 @@ static lv_obj_t *face_create(lv_obj_t *parent, int ch, int col, bool follow, int
     lv_obj_add_event_cb(fc->cv, face_delete, LV_EVENT_DELETE, fc);
     lv_obj_remove_flag(fc->cv, LV_OBJ_FLAG_CLICKABLE);
     return fc->cv;
+}
+
+static void still_delete(lv_event_t *e) { lv_free(lv_event_get_user_data(e)); }
+
+lv_obj_t *pet_still_create(lv_obj_t *parent, int ch, int col, int cell, bool dressed)
+{
+    if (ch < 0 || ch >= PET_CHAR_COUNT) ch = 0;
+    if (col < 0 || col >= PET_COLOUR_COUNT) col = 0;
+    const pet_char_t *c = &pet_chars[ch];
+    const int gf = c->first_frame + pet_clips[PET_CLIP_IDLE].first;
+    const pet_frame_t *f = &pet_frames[gf];
+    memset(g_body, 0, sizeof g_body);
+    blit(g_body, f->body);
+    static const int STILL_LAYER[3] = { 2, 1, 0 };   /* neck, then face, then head: as render() */
+    for (int k = 0; k < 3 && dressed; k++) {
+        int acc = outfit[STILL_LAYER[k]];
+        if (acc >= 0 && acc < PET_ACC_COUNT && pet_acc_slot[acc] == STILL_LAYER[k]) blit(g_body, pet_frame_outfit[gf][acc]);
+    }
+    uint8_t lut[256];
+    for (int i = 0; i < 256; i++) lut[i] = (uint8_t)i;
+    for (int r = 0; r < c->nroles; r++) lut[c->roles[r]] = c->colours[col].to[r];
+    int x0 = PET_CROP_W, x1 = -1, y0 = PET_CROP_H, y1 = -1;
+    for (int y = 0; y < PET_CROP_H; y++)
+        for (int x = 0; x < PET_CROP_W; x++)
+            if (g_body[y * PET_CROP_W + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < x0) { x0 = y0 = 0; x1 = y1 = 0; }
+    int w = (x1 - x0 + 1) * cell, h = (y1 - y0 + 1) * cell;
+    uint8_t *buf = lv_malloc_zeroed((size_t)w * h * 4);
+    lv_obj_t *cv = lv_canvas_create(parent);
+    lv_obj_remove_flag(cv, LV_OBJ_FLAG_CLICKABLE);
+    if (!buf) return cv;
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) {
+            uint8_t cc = lut[g_body[y * PET_CROP_W + x]];
+            if (!g_body[y * PET_CROP_W + x]) continue;
+            uint32_t rgb = pet_palette[cc];
+            for (int dy = 0; dy < cell; dy++)
+                for (int dx = 0; dx < cell; dx++) {
+                    uint8_t *px = buf + (((size_t)(y - y0) * cell + dy) * w + (x - x0) * cell + dx) * 4;
+                    px[0] = (uint8_t)rgb; px[1] = (uint8_t)(rgb >> 8); px[2] = (uint8_t)(rgb >> 16); px[3] = 255;
+                }
+        }
+    lv_canvas_set_buffer(cv, buf, w, h, LV_COLOR_FORMAT_ARGB8888);
+    lv_obj_add_event_cb(cv, still_delete, LV_EVENT_DELETE, buf);
+    return cv;
+}
+
+lv_obj_t *pet_acc_create(lv_obj_t *parent, int acc, int box)
+{
+    lv_obj_t *cv = lv_canvas_create(parent);
+    lv_obj_remove_flag(cv, LV_OBJ_FLAG_CLICKABLE);
+    if (acc < 0 || acc >= PET_ACC_COUNT) return cv;
+    memset(g_body, 0, sizeof g_body);
+    blit(g_body, pet_pose_of(PET_POSE_F_REST)->acc[acc]);
+    int x0 = PET_CROP_W, x1 = -1, y0 = PET_CROP_H, y1 = -1;
+    for (int y = 0; y < PET_CROP_H; y++)
+        for (int x = 0; x < PET_CROP_W; x++)
+            if (g_body[y * PET_CROP_W + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < x0) return cv;
+    int cw = x1 - x0 + 1, chh = y1 - y0 + 1, big = cw > chh ? cw : chh;
+    int cell = (box + big / 2) / big;
+    if (cell < 1) cell = 1;
+    if (cell > 4) cell = 4;
+    while (cell > 1 && cell * big > box + 12) cell--;
+    int w = cw * cell, h = chh * cell;
+    uint8_t *buf = lv_malloc_zeroed((size_t)w * h * 4);
+    if (!buf) return cv;
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) {
+            uint8_t cc = g_body[y * PET_CROP_W + x];
+            if (!cc) continue;
+            uint32_t rgb = pet_palette[cc];
+            for (int dy = 0; dy < cell; dy++)
+                for (int dx = 0; dx < cell; dx++) {
+                    uint8_t *px = buf + (((size_t)(y - y0) * cell + dy) * w + (x - x0) * cell + dx) * 4;
+                    px[0] = (uint8_t)rgb; px[1] = (uint8_t)(rgb >> 8); px[2] = (uint8_t)(rgb >> 16); px[3] = 255;
+                }
+        }
+    lv_canvas_set_buffer(cv, buf, w, h, LV_COLOR_FORMAT_ARGB8888);
+    lv_obj_add_event_cb(cv, still_delete, LV_EVENT_DELETE, buf);
+    return cv;
 }
 
 lv_obj_t *pet_face_create(lv_obj_t *parent, int cell, lv_color_t bg)

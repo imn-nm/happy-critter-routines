@@ -1,5 +1,6 @@
 #include "../ui/fx.h"
 #include "play.h"
+#include "../pet/scene_data.h"
 #include "games.h"
 #include "classic.h"
 #include "../hal.h"
@@ -56,14 +57,6 @@ static const struct { bool classic; int id; const char *name; } GAME_CIRCLES[] =
 #define GC_STEP 104
 static const struct { int n; int32_t y; } GC_ROWS[] = { { 2, 149 }, { 4, 253 }, { 3, 343 } };
 
-/* Line icons for the dress-up items (the kit draws only Biscuit as pixel art). */
-static const char *const ACC_ICON[PET_ACC_COUNT] = {
-    [PET_ACC_HAT] = "party", [PET_ACC_STRAW] = "sun", [PET_ACC_CAP] = "cap", [PET_ACC_CROWN] = "crown",
-    [PET_ACC_BOW] = "ribbon", [PET_ACC_BEANIE] = "snowflake", [PET_ACC_TIARA] = "sparkles", [PET_ACC_WIZARD] = "wand",
-    [PET_ACC_SPECS] = "glasses", [PET_ACC_HEARTS] = "heart", [PET_ACC_SHADES] = "eye",
-    [PET_ACC_SCARF] = "wind", [PET_ACC_BOWTIE] = "ribbon", [PET_ACC_MEDAL] = "medal", [PET_ACC_CAPE] = "shield",
-};
-
 static stage_t stage;
 
 static struct {
@@ -74,9 +67,8 @@ static struct {
     bool classic;               /* the game being played is a classic one (classic.c draws it) */
     bool buddy;                 /* My pet is showing */
     bool standalone;            /* opened by a long tap on the pet, not from Playtime */
-    int editor_page;            /* My pet: EP_BUDDY .. EP_NECK */
+    int editor_page;            /* My pet: EP_HAT .. EP_NECK */
     lv_obj_t *editor;           /* My pet's choices, arrows, dots and note */
-    char choice_text[32];       /* what is chosen on the page ("Party hat", "Nothing on") */
     play_character_cb_t on_character;
     header_t head;
     char left_text[32];
@@ -212,31 +204,33 @@ static lv_obj_t *shade(lv_obj_t *parent, int32_t y, int32_t h, bool down)
 }
 
 /* ---------------------------------------------------------------- my pet */
-/* My pet (a long tap on the pet, any time; Figma "Playtime · My buddy", 1469:9698, and its Colour, Hat,
- * Face and Neck pages): one pattern for every page. The header names the page and what is chosen on
- * it; under it a row of Choices (72 circles, 16 apart, centred; the chosen one with a lime ring;
- * "Nothing" a dashed empty one); the pet in its room trying the choice on; big arrows at the sides
- * and five dots at the foot turn the pages (so does a swipe); "Press when done" and the cue at the
- * button, which puts it away. A row with more than four choices scrolls sideways. */
-enum { EP_BUDDY, EP_COLOUR, EP_HAT, EP_FACE, EP_NECK, EP_COUNT };
-static const char *const EP_TITLE[EP_COUNT] = { "My buddy", "Colour", "Hat", "Face", "Neck" };
+/* My pet (a long tap on the pet, any time): one screen, in the pet's room.
+ *  - In the middle, on the rug: the child's pet, sitting still, wearing what is chosen.
+ *  - Behind it at either side: the other two, smaller, with nothing on (what is chosen is the chosen
+ *    pet's only). A tap on one, or a swipe, makes it the child's pet: round and round.
+ *  - At the top: what the pet can wear, a row of Choices (72 black circles; the chosen one with a lime
+ *    ring; "Nothing" a dashed empty one) with an arrow at each end; the arrows turn through Hat, Face
+ *    and Neck, and the title says which. A row with more than three choices scrolls sideways.
+ *  - Under the pet: its colours as small circles.
+ * No page dots, no names. The Home button puts it away. (user, 2026-12-08: "the main buddy page should
+ * have the selected pet in the center, with accessory options at the top, the other two pets should
+ * always be on the sides in the back, smaller than selected pet. Accessories should only apply to
+ * selected pet".) */
+enum { EP_HAT, EP_FACE, EP_NECK, EP_COUNT };
+static const char *const EP_TITLE[EP_COUNT] = { "Hat", "Face", "Neck" };
 #define CHOICE_D 72
 #define CHOICE_GAP 16
 #define CHOICES_Y 98        /* right under the title: at 126 they covered the pet's head, and the hat being chosen (audit, 2026-12-02) */
-#define CHOICE_NAME_Y 366   /* what is chosen ("Party hat"), under the pet */
-
-/* the words for what is chosen ("Party hat"; the fur's colour "Cream") */
-static const char *const ACC_NAME[PET_ACC_COUNT] = {
-    [PET_ACC_HAT] = "Party hat", [PET_ACC_STRAW] = "Sun hat", [PET_ACC_CAP] = "Cap", [PET_ACC_CROWN] = "Crown",
-    [PET_ACC_BOW] = "Bow", [PET_ACC_BEANIE] = "Beanie", [PET_ACC_TIARA] = "Tiara", [PET_ACC_WIZARD] = "Wizard hat",
-    [PET_ACC_SPECS] = "Glasses", [PET_ACC_HEARTS] = "Heart glasses", [PET_ACC_SHADES] = "Sunglasses",
-    [PET_ACC_SCARF] = "Scarf", [PET_ACC_BOWTIE] = "Bow tie", [PET_ACC_MEDAL] = "Medal", [PET_ACC_CAPE] = "Cape",
-};
-static const char *colour_name(int ch, int col)
-{
-    static const char *const OWN[PET_CHAR_COUNT] = { "Cream", "Silver", "Orange" };   /* each one's own colour */
-    return col == 0 && ch < PET_CHAR_COUNT ? OWN[ch] : pet_chars[ch].colours[col].name;
-}
+#define CHOICES_W 256       /* between the arrows: three choices and a peek of the next */
+#define ARROW_D 54
+#define ARROW_X 34
+#define BUDDY_LOWER 5       /* cells the pet sits below Home's height */
+#define BUDDY_FEET_Y 352    /* where the pets sit: the rug */
+#define BUDDY_BACK_CELL 2   /* px to a cell for the two at the back (the child's own: PET_PITCH, 3.6) */
+#define BUDDY_BACK_Y 330    /* where the two at the back sit: the far edge of the floor */
+#define BUDDY_SIDE_X 138    /* the other two, this far either side of the middle */
+#define COLOUR_D 30
+#define COLOURS_Y 392
 
 static void editor_page(int page);
 
@@ -252,7 +246,6 @@ static void on_item(lv_event_t *e)
         return;      /* already on */
     }
     if (dressup_wear(acc) && pl.on_outfit) pl.on_outfit();
-    if (pl.buddy_pet) pet_react(pl.buddy_pet, PET_CLIP_WAVE);   /* he shows it off */
     pl.sig[0] = 0;   /* the choices again: another is chosen now */
 }
 
@@ -261,17 +254,26 @@ static void buddy_changed(int ch, int col)
     pet_set_character(ch, col);
     snprintf(pl.pet, sizeof pl.pet, "%s", pet_chars[ch].name);
     if (pl.on_character) pl.on_character();
-    if (pl.buddy_pet) pet_react(pl.buddy_pet, PET_CLIP_WAVE);
     pl.sig[0] = 0;
     hal_play(HAL_SOUND_TICK);
 }
 
+/* The next buddy along (dir 1) or the one before, round the ring. A new one starts in its own colours. */
+static bool buddy_step(int dir)
+{
+    int ch, col;
+    pet_get_character(&ch, &col);
+    int to = (ch + dir + PET_CHAR_COUNT) % PET_CHAR_COUNT;   /* round and round */
+    buddy_changed(to, 0);
+    return true;
+}
+
+/* A tap on one of the two at the back: that's the child's pet now. */
 static void on_buddy_char(lv_event_t *e)
 {
     int ch = (int)(intptr_t)lv_event_get_user_data(e), cur, col;
     pet_get_character(&cur, &col);
-    if (ch == cur) return;
-    buddy_changed(ch, 0);   /* a new character starts in its own colours */
+    if (ch != cur) buddy_changed(ch, 0);
 }
 
 static void on_buddy_colour(lv_event_t *e)
@@ -282,13 +284,13 @@ static void on_buddy_colour(lv_event_t *e)
     buddy_changed(ch, col);
 }
 
-/* Figma "Choice": a 72 circle; Selected = a 3 px lime ring; Nothing = bg/raised with a dashed line/hill
- * ring and nothing in it; the others bg/chip. */
+/* A Choice: a 72 black circle; Selected = a 3 px lime ring; Nothing = a dashed line/hill ring and
+ * nothing in it. */
 static lv_obj_t *choice(lv_obj_t *row, bool on, bool nothing, lv_event_cb_t cb, intptr_t arg)
 {
     lv_obj_t *b = ui_box(row);
     lv_obj_set_size(b, CHOICE_D, CHOICE_D);
-    ui_style_card(b, nothing ? C_RAISED : C_CHIP, LV_RADIUS_CIRCLE, 0, 0);
+    ui_style_card(b, 0x000000, LV_RADIUS_CIRCLE, 0, 0);
     if (on) {
         lv_obj_set_style_border_width(b, 3, 0);
         lv_obj_set_style_border_color(b, COL(C_ACTION), 0);
@@ -299,7 +301,7 @@ static lv_obj_t *choice(lv_obj_t *row, bool on, bool nothing, lv_event_cb_t cb, 
         lv_obj_set_size(d, CHOICE_D, CHOICE_D);
     }
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_bg_color(b, COL(C_HILL_LINE), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_color(b, COL(C_CHIP), LV_STATE_PRESSED);
     ui_squish(b);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)arg);
     return b;
@@ -312,7 +314,7 @@ static void on_page_arrow(lv_event_t *e)
     hal_play(HAL_SOUND_TICK);
 }
 
-/* The page's choices, the arrows, the dots and the note, built again when a choice changes. */
+/* The page's choices, the arrows, the dots and the words, built again when a choice changes. */
 static void editor_controls(void)
 {
     int ch, col, o[3];
@@ -323,81 +325,88 @@ static void editor_controls(void)
     if (!strcmp(sig, pl.sig) || !pl.editor) return;
     strcpy(pl.sig, sig);
     lv_obj_clean(pl.editor);
-    int page = pl.editor_page, n = 0;
-    lv_obj_t *row = ui_box(pl.editor);
-    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(row, CHOICE_GAP, 0);
-    lv_obj_t *chosen = NULL;
-    if (page == EP_BUDDY) {
-        for (int i = 0; i < PET_CHAR_COUNT; i++, n++) {
-            lv_obj_t *b = choice(row, i == ch, false, on_buddy_char, i);
-            lv_obj_t *face = pet_face_create_round(b, i, i == ch ? col : 0, 56, COL(C_CHIP));
-            lv_obj_center(face);
-            lv_obj_add_flag(face, LV_OBJ_FLAG_EVENT_BUBBLE);
-            if (i == ch) chosen = b;
-        }
-        snprintf(pl.choice_text, sizeof pl.choice_text, "%s the %s", pet_chars[ch].name, pet_chars[ch].id);
-    } else if (page == EP_COLOUR) {
-        for (int i = 0; i < PET_COLOUR_COUNT; i++, n++) {
-            lv_obj_t *b = choice(row, i == col, false, on_buddy_colour, i);
+    int page = pl.editor_page;
+    /* the other two, behind him at either side: the one before at the left, the next at the right,
+     * round from the last to the first; smaller, and with nothing on */
+    for (int d = -1; d <= 1; d += 2) {
+        int other = (ch + d + PET_CHAR_COUNT) % PET_CHAR_COUNT;
+        lv_obj_t *hit = ui_box(pl.editor);
+        lv_obj_t *st = pet_still_create(hit, other, 0, BUDDY_BACK_CELL, false);
+        lv_obj_update_layout(st);
+        int32_t w = lv_obj_get_width(st), h = lv_obj_get_height(st);
+        lv_obj_set_size(hit, w, h);
+        lv_obj_set_pos(hit, CENTER + d * BUDDY_SIDE_X - w / 2, BUDDY_BACK_Y - h);
+        lv_obj_add_flag(hit, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(hit, 14);
+        lv_obj_add_event_cb(hit, on_buddy_char, LV_EVENT_CLICKED, (void *)(intptr_t)other);
+    }
+    {
+        /* its colours: small circles under it, the one it wears with a lime ring */
+        lv_obj_t *cols = ui_row(pl.editor, 12);
+        for (int i = 0; i < PET_COLOUR_COUNT; i++) {
+            lv_obj_t *b = ui_box(cols);
+            lv_obj_set_size(b, COLOUR_D + 10, COLOUR_D + 10);
+            lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+            if (i == col) {
+                lv_obj_set_style_border_width(b, 3, 0);
+                lv_obj_set_style_border_color(b, COL(C_ACTION), 0);
+                lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
+            }
             lv_obj_t *dot = ui_box(b);
-            lv_obj_set_size(dot, 48, 48);
+            lv_obj_set_size(dot, COLOUR_D - 2, COLOUR_D - 2);
             lv_obj_center(dot);
             ui_style_card(dot, pet_chars[ch].colours[i].swatch, LV_RADIUS_CIRCLE, 0, 0);
             lv_obj_add_flag(dot, LV_OBJ_FLAG_EVENT_BUBBLE);
-            if (i == col) chosen = b;
+            lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_set_ext_click_area(b, 4);
+            ui_squish(b);
+            lv_obj_add_event_cb(b, on_buddy_colour, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         }
-        snprintf(pl.choice_text, sizeof pl.choice_text, "%s", colour_name(ch, col));
-    } else {
+        lv_obj_update_layout(cols);
+        lv_obj_set_pos(cols, CENTER - lv_obj_get_width(cols) / 2, COLOURS_Y);
+    }
+    {
+        int n = 0;
+        lv_obj_t *row = ui_box(pl.editor);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(row, CHOICE_GAP, 0);
         int slot = page - EP_HAT, worn = o[slot];
-        chosen = choice(row, worn < 0, true, on_item, -1);
+        lv_obj_t *chosen = choice(row, worn < 0, true, on_item, -1);
         n++;
         for (int a = 0; a < PET_ACC_COUNT; a++) {
             if (pet_acc_slot[a] != slot) continue;
             lv_obj_t *b = choice(row, worn == a, false, on_item, a);
-            lv_obj_t *ic = ui_icon(b, ACC_ICON[a], 36, C_TEXT);
+            /* its own picture, as it sits on the pet, in the middle of the circle (they were line icons
+             * that only hinted at it: a sun for the straw hat, a shield for the cape; 2026-12-08) */
+            lv_obj_t *ic = pet_acc_create(b, a, 44);
+            lv_obj_update_layout(ic);
             lv_obj_center(ic);
             lv_obj_add_flag(ic, LV_OBJ_FLAG_EVENT_BUBBLE);
             if (worn == a) chosen = b;
             n++;
         }
-        snprintf(pl.choice_text, sizeof pl.choice_text, "%s", worn >= 0 ? ACC_NAME[worn] : "Nothing on");
+        /* three fit between the arrows; more scroll sideways, the chosen one in view */
+        int32_t w = n * CHOICE_D + (n - 1) * CHOICE_GAP, vw = w < CHOICES_W ? w : CHOICES_W;
+        lv_obj_set_size(row, vw, CHOICE_D + 6);
+        lv_obj_set_pos(row, CENTER - vw / 2, CHOICES_Y - 3);
+        lv_obj_set_style_pad_ver(row, 3, 0);
+        if (w > vw) {
+            lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scroll_dir(row, LV_DIR_HOR);
+            lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
+            lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+            if (chosen) { lv_obj_update_layout(row); lv_obj_scroll_to_view(chosen, LV_ANIM_OFF); }
+        }
     }
-    /* four fit across (336); more scroll sideways, the chosen one in view */
-    int32_t w = n * CHOICE_D + (n - 1) * CHOICE_GAP, vw = w < 336 ? w : 336;
-    lv_obj_set_size(row, vw, CHOICE_D + 6);
-    lv_obj_set_pos(row, CENTER - vw / 2, CHOICES_Y - 3);
-    lv_obj_set_style_pad_ver(row, 3, 0);
-    if (w > vw) {
-        lv_obj_add_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_scroll_dir(row, LV_DIR_HOR);
-        lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
-        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-        if (chosen) { lv_obj_update_layout(row); lv_obj_scroll_to_view(chosen, LV_ANIM_OFF); }
-    }
-    /* the arrows (Figma "Nav button · Big" with the go arrow), round from the last page to the first */
+    /* the arrows, at the ends of the top row, round from the last page to the first */
     for (int i = 0; i < 2; i++) {
         lv_obj_t *nb = side_button_create(pl.editor, i == 0, "go");
-        side_button_set_big(nb, true, "go");
+        lv_obj_set_pos(nb, i == 0 ? ARROW_X : SCREEN_W - ARROW_X - ARROW_D, CHOICES_Y + (CHOICE_D - ARROW_D) / 2);
         lv_obj_t *ic = lv_obj_get_child(nb, 0);
-        if (i == 0) { lv_image_set_pivot(ic, 18, 18); lv_image_set_rotation(ic, 1800); }
+        if (i == 0) { lv_image_set_pivot(ic, 13, 13); lv_image_set_rotation(ic, 1800); }
         lv_obj_add_event_cb(nb, on_page_arrow, LV_EVENT_CLICKED, (void *)(intptr_t)(i == 0 ? -1 : 1));
     }
-    /* what is chosen, in words, under him */
-    lv_obj_t *nm = ui_label(pl.editor, F_BODY_P, C_TEXT, pl.choice_text);
-    lv_obj_set_width(nm, 300);
-    lv_obj_set_style_text_align(nm, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_pos(nm, CENTER - 150, CHOICE_NAME_Y);
-    /* five dots at y 440: the page's lime and long */
-    lv_obj_t *dots = ui_row(pl.editor, 6);
-    for (int i = 0; i < EP_COUNT; i++) {
-        lv_obj_t *d = ui_box(dots);
-        lv_obj_set_size(d, i == page ? 14 : 6, 6);
-        ui_style_card(d, i == page ? C_ACTION : C_HILL_LINE, 3, 0, 0);
-    }
-    lv_obj_update_layout(dots);
-    lv_obj_set_pos(dots, CENTER - lv_obj_get_width(dots) / 2, 440);
     /* no "Press when done" and no cue: the Home button puts it away, as it does everything (user, 2026-12-02) */
     set_header(NULL, EP_TITLE[page]);
 }
@@ -415,7 +424,6 @@ static void editor_page(int page)
     pl.editor_page = page;
     pl.sig[0] = 0;
     editor_controls();
-    if (pl.editor) fx_spring(lv_obj_get_child(pl.editor, 0), 0);   /* the new page's choices spring in */
 }
 
 static void editor_open(int page)
@@ -428,11 +436,13 @@ static void editor_open(int page)
     if (!pl.buddy_pet) {
         pl.buddy_pet = pet_create(pl.root, SCREEN_W);
         lv_obj_set_pos(pl.buddy_pet, 0, 0);
-        pet_look_t bl = pet_default_look(SCREEN_W);   /* at Home's height: clear of the choices over him */
+        pet_look_t bl = pet_default_look(SCREEN_W);
+        bl.dy -= BUDDY_LOWER;   /* down onto the rug (he stood above it; user, 2026-12-08) */
+        bl.room = SCENE_ROOM_DRESSING + 1;   /* a quiet dressing room, whatever room his clip has */
         pet_set_look(pl.buddy_pet, &bl);
         lv_obj_move_to_index(pl.buddy_pet, 0);
         pet_set_mood(pl.buddy_pet, PET_MOOD_HAPPY);
-        pet_force_clip(pl.buddy_pet, PET_CLIP_WAVE);   /* Figma: he faces the child, waving */
+        pet_force_clip(pl.buddy_pet, PET_CLIP_IDLE);   /* sitting still, so what he tries on is easy to see */
     }
     ui_show(pl.shade_top, true);
     ui_show(pl.shade_low, false);
@@ -682,15 +692,17 @@ static bool on_swipe(lv_obj_t *owner, int dir, lv_point_t start, void *user, boo
 {
     (void)owner; (void)user;
     if (dir == SWIPE_DOWN) return false;
+    /* My pet: a finger on the row of choices scrolls the row; it doesn't turn the pets */
+    if (pl.buddy && !pl.see_you && start.y < CHOICES_Y + CHOICE_D + 16) return false;
+    if (dir == SWIPE_UP && pl.buddy) return false;
     if (dir == SWIPE_UP && !pl.in_game && !pl.see_you && !pl.buddy) return false;   /* a flick up isn't a way out */
     if (pl.in_game && !pl.see_you) return false;   /* a game is left only by the button */
     if (!commit) return true;
     /* My pet: left for Dress up, right back to My buddy; right from My buddy leaves it */
     if (pl.buddy && !pl.see_you) {
-        if (dir == SWIPE_LEFT) { if (pl.editor_page < EP_COUNT - 1) { editor_page(pl.editor_page + 1); hal_play(HAL_SOUND_TICK); } return true; }
-        if (dir == SWIPE_RIGHT && pl.editor_page) { editor_page(pl.editor_page - 1); hal_play(HAL_SOUND_TICK); return true; }
-        if (!pl.standalone) { open_menu(); return true; }
-        close_sliding(dir);
+        /* a swipe turns the three round: the next one is the child's pet (the arrows turn through Hat,
+         * Face and Neck; the Home button leaves) */
+        buddy_step(dir == SWIPE_LEFT ? 1 : -1);
         return true;
     }
     if (!pl.see_you && dir == SWIPE_LEFT) return true;   /* the games are one list: nothing to the left */
@@ -869,7 +881,17 @@ void play_open(int32_t seconds_left, const char *next_title, const char *next_ic
     for (int i = 0; i < GAME_CIRCLE_COUNT; i++) game_circle(i, picture);
     /* the wheel's round button, back among the games now that Biscuit's room has no buttons of its
      * own (user, 2026-12-02): under the rows */
-    {
+    if (!ui_picture()) {
+        /* back to the wheel: the word, in the same lime outline as Home's Games button (it was the
+         * wheel's picture in a ring; user, 2026-12-08). The younger child's keeps the picture. */
+        lv_obj_t *wb = button_create(pl.menu, BTN_SECONDARY, false, NULL, "Spin");
+        lv_obj_add_flag(wb, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_height(wb, 48);
+        lv_obj_update_layout(wb);
+        lv_obj_set_pos(wb, CENTER - lv_obj_get_width(wb) / 2, 404);
+        lv_obj_set_ext_click_area(wb, 8);
+        lv_obj_add_event_cb(wb, on_back_to_wheel, LV_EVENT_CLICKED, NULL);
+    } else {
         int32_t d = 61;
         lv_obj_t *wb = ui_box(pl.menu);
         lv_obj_set_size(wb, d, d);

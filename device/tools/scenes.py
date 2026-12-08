@@ -406,6 +406,39 @@ def bedroom(dawn=False):
     return s.finish(dim=0.95 if dawn else 0.82)
 
 
+def dressing():
+    """My buddy's room: a quiet dressing room. A plain wall with one soft pool of light, heavy curtains at
+    either side, a clothes rail at the back with a few things on it, a round rug. Nothing bright: the
+    pet and what it tries on are the picture."""
+    s = Scene(31)
+    s.wall(cx=78, cy=76, hi=hexc(0x3B3046), lo=hexc(0x211B2A))
+    for x in range(G):                                   # a faint rail line round the wall
+        s.put(x, 96, hexc(0x5E4F66), 0.22)
+    # the clothes rail, behind where the pet sits: a thin bar on two posts, a few quiet things hanging
+    s.rect(44, 62, 112, 62, hexc(0x6C5E78), 0.55)
+    s.rect(44, 62, 44, FLOOR - 1, hexc(0x4A3D56), 0.6); s.rect(112, 62, 112, FLOOR - 1, hexc(0x4A3D56), 0.6)
+    for x0, w, h, c in ((48, 9, 30, PINK), (59, 8, 24, SKY), (69, 9, 34, LILAC), (88, 9, 26, MINT), (99, 9, 32, BUTTER)):
+        s.put(x0 + w // 2, 63, hexc(0x8A7C96), 0.6)                          # the hanger's hook
+        for y in range(65, 65 + h):
+            for x in range(x0, x0 + w):
+                edge = x in (x0, x0 + w - 1)
+                s.put(x, y, c, 0.10 if edge else 0.16)
+        s.rect(x0, 64, x0 + w - 1, 64, c, 0.28)                              # its shoulders
+    s.floor(boards=False)
+    # heavy curtains at the sides, in folds
+    for side in (0, 1):
+        for i in range(24):
+            x = i if side == 0 else G - 1 - i
+            fold = 0.5 + 0.5 * math.sin(i * 0.9)
+            for y in range(14, FLOOR + 3):
+                s.put(x, y, mix(hexc(0x2A2136), hexc(0x4A3A56), fold), 0.85 * max(0.0, 1 - i / 26))
+        tx = 22 if side == 0 else G - 23
+        s.rect(tx - 1, 70, tx + 1, 72, BUTTER, 0.35)                         # the tie-back
+    s.rug(44, 112, c0=hexc(0x3A2F48), c1=hexc(0x2E2539))
+    s.motes(((60, 88), (98, 94)))
+    return s.finish(dim=0.92)
+
+
 def garden():
     """The glade: tall trees in mist, glowing mushrooms and flowers, fireflies."""
     s = Scene(11); rnd = s.rnd
@@ -463,7 +496,7 @@ def garden():
 
 
 SCENES = {'den': den, 'study': study, 'kitchen': kitchen, 'bath': bath, 'playroom': playroom, 'garden': garden, 'bedroom': bedroom,
-          'bedroom_dawn': lambda: bedroom(dawn=True), 'bath_game': lambda: bath(game=True)}
+          'bedroom_dawn': lambda: bedroom(dawn=True), 'bath_game': lambda: bath(game=True), 'dressing': dressing}
 if __name__ == '__main__':
     out = sys.argv[1]
     for name, fn in SCENES.items():
