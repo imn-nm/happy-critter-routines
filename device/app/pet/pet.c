@@ -11,6 +11,7 @@
  */
 #include "pet.h"
 #include "led.h"
+#include "scene_data.h"
 #include "../hal.h"
 #include "../ui/theme.h"
 #include <math.h>
@@ -369,7 +370,7 @@ static void base_changed(pet_t *p)
 
 /* ---------------------------------------------------------------- drawing (led.c) */
 #define GRID (PET_CROP_W * PET_CROP_H)
-static uint8_t g_room[GRID], g_body[GRID], g_fx[GRID], g_walls[GRID];
+static uint8_t g_body[GRID], g_fx[GRID];
 
 static void blit(uint8_t *grid, uint16_t sprite) { led_blit(grid, PET_CROP_W, PET_CROP_H, sprite, 0, 0); }
 
@@ -387,17 +388,13 @@ static void render(pet_t *p)
     /* the room: an activity keeps its own room; anything else uses the base's room */
     pet_clip_id_t room_clip = p->phase == PH_FULL ? base_of(p) : p->playing;
     pet_scene_t scene = pet_clips[room_clip].scene;
-    memset(g_room, 0, sizeof g_room);
-    memset(g_walls, 0, sizeof g_walls);
-    blit(g_walls, pet_room_walls[scene]);
+    /* The room is a picture behind him (scene_data.h, 2026-12-08): one for each scene, and the
+     * bedroom at dawn for waking up and getting dressed (and once Sleepy's night is over). The old
+     * rooms drawn on his own grid (pet_room, pet_room_walls, the bedroom's frames) are not used. */
+    int room_pic = (int)scene;
     if (scene == PET_SCENE_BEDROOM) {
         int t = p->playing == PET_CLIP_SLEEPY ? p->frame - pet_clips[PET_CLIP_SLEEPY].loop_end : -1;
-        /* waking up and getting dressed happen in the morning (scenes.ts MORNING) */
-        if (room_clip == PET_CLIP_WAKE_UP || room_clip == PET_CLIP_GET_DRESSED) t = PET_BEDROOM_DAWN_COUNT - 1;
-        if (t < 0) blit(g_room, pet_bedroom_night[p->frame % PET_BEDROOM_NIGHT_COUNT]);
-        else blit(g_room, pet_bedroom_dawn[t < PET_BEDROOM_DAWN_COUNT - 1 ? t : PET_BEDROOM_DAWN_COUNT - 1]);
-    } else {
-        blit(g_room, pet_room[scene]);
+        if (room_clip == PET_CLIP_WAKE_UP || room_clip == PET_CLIP_GET_DRESSED || t >= 0) room_pic = SCENE_ROOM_BEDROOM_DAWN;
     }
 
     memset(g_body, 0, sizeof g_body);
@@ -426,10 +423,11 @@ static void render(pet_t *p)
 
     led_args_t a = {
         .buf = p->buf, .d = p->d, .pitch = p->look.pitch,
-        .room = g_room, .body = g_body, .fx = g_fx, .walls = g_walls, .gw = PET_CROP_W, .gh = PET_CROP_H,
+        .room = NULL, .body = g_body, .fx = g_fx, .walls = NULL, .gw = PET_CROP_W, .gh = PET_CROP_H,
+        .backdrop = &scene_rooms[room_pic],
         .cx = PET_RING_CX + p->look.dx, .cy = PET_RING_CY + p->look.dy,
         .dim = p->look.dim, .room_off = p->look.room_off,
-        .bg = lv_color_to_u32(p->look.bg) & 0xFFFFFF, .sparkles = celebrate ? p->frame : -1,
+        .bg = lv_color_to_u32(p->look.bg) & 0xFFFFFF, .sparkles = -1,   /* no pixel sparkles round him when he cheers: the smooth stars do that now (user, 2026-12-08) */
         .palette = NULL, .extend = p->look.wide, .solid = p->look.solid, .room_fade = p->look.room_fade,
         .cache = &p->cache,
     };

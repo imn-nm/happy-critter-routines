@@ -157,7 +157,14 @@ lv_obj_t *side_button_create(lv_obj_t *parent, bool left, const char *icon);
 void side_button_set_big(lv_obj_t *b, bool big, const char *icon);
 
 /* ---- the carousel's page dots (0 Rewards, 1 Home, 2 Chores), centred at y 446 ---- */
-lv_obj_t *page_dots_create(lv_obj_t *parent, int page);
+/* The drawer: the hill at the foot of the three pages, in a layer of its own over the carousel so it
+ * stays put while the pages turn (it only rises and sinks). Make it before the pages: hill_create
+ * then puts Home's hill in it. drawer_set: where the carousel is, -1 Rewards, 0 Home, 1 Chores. */
+lv_obj_t *drawer_create(lv_obj_t *parent, lv_obj_t *home_page);
+lv_obj_t *drawer_root(void);
+void drawer_set(float t);
+void drawer_set_home_dy(int32_t dy);
+void drawer_refresh(void);
 void page_dots_set(lv_obj_t *dots, int page);
 
 /* ---- Note: lavender, the device telling you something (Plain: an icon; Step: "2/4" and a ring
@@ -254,6 +261,9 @@ lv_obj_t *checkbox_create(lv_obj_t *parent, int32_t d, bool checked);
 /* An unchecked box ticks itself: the navy fill grows out of the middle, the tick pops in and a
  * mint ripple goes out. The same tick wherever a child finishes something. */
 void checkbox_tick(lv_obj_t *box);
+/* A button that gives under the finger (to 92 %) and springs back when let go: for the round
+ * buttons and pills, not for whole rows. */
+void ui_squish(lv_obj_t *obj);
 /* A ticked box clears again (a step unchecked): back to the empty ring at once. */
 void checkbox_untick(lv_obj_t *box);
 

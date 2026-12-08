@@ -25,33 +25,25 @@ typedef void (*fx_cb_t)(lv_obj_t *owner, void *user);
 /* Call fn after ms, unless owner is deleted first. */
 void fx_at(lv_obj_t *owner, uint32_t ms, fx_cb_t fn, void *user);
 
-/* ---- confetti ---- */
-typedef struct {
-    float speed_min, speed_max;   /* px per second */
-    float angle_deg, spread_deg;  /* fly out around this heading (−90 = up), ± spread; 360 = everywhere */
-    float lift;                   /* px/s taken off vy (a little upward kick) */
-    float g, k;                   /* gravity px/s², air drag */
-    float life_min, life_max;     /* seconds */
-    bool dots_only;               /* sparks: just dots, no strips or stars */
-} fx_shoot_t;
-/* n pieces fly out of (cx, cy) in parent: dots, strips and butter stars that tumble, slow in the
- * air, fall and fade. spread scales the default speeds (300 = the mock). */
+/* ---- confetti (the spark layer's pieces: smooth dots and paper strips in the brand's mix) ---- */
+/* n pieces fly out of (cx, cy) in parent, slow in the air, tumble, fall and fade. spread scales
+ * how far they go (300 = right across the screen). colors is not used any more. */
 void fx_confetti(lv_obj_t *parent, int32_t cx, int32_t cy, int n, const uint32_t *colors, int ncolors, int32_t spread);
-void fx_confetti_ex(lv_obj_t *parent, int32_t cx, int32_t cy, int n, const uint32_t *colors, int ncolors, const fx_shoot_t *s);
-/* Little sparks from a paw: side −1 flies left, +1 right. */
+/* Little sparks from a paw: side -1 flies left, +1 right. */
 void fx_sparks(lv_obj_t *parent, int32_t x, int32_t y, int side);
 /* A light drizzle of confetti from the top for ms (0 = until parent goes). */
 void fx_drizzle(lv_obj_t *parent, uint32_t ms, const uint32_t *colors, int ncolors);
 
-/* ---- the burst (one custom-drawn object over the parent, gone when it is over) ---- */
+/* ---- the burst: a bloom of light, rings opening one after another, rays; before it, if asked,
+ * the charge (its own little object, gone at the burst) ---- */
 typedef struct {
     bool charge;         /* 24 dots light up round the centre before the burst, then squeeze in */
     uint32_t burst_at;   /* ms after creation */
-    int32_t flash_r;     /* the flash's reach in px (0 = no flash) */
-    int waves;           /* dot shockwaves, up to 3 */
-    int32_t wave_r0;     /* where the waves start (0 = the mock's 48/30/30) */
-    int32_t wave_span;   /* how far they travel (0 = 300) */
-    bool rays;           /* 16 faint rays turning slowly */
+    int32_t flash_r;     /* the bloom's reach in px (0 = none) */
+    int waves;           /* rings, up to 3 */
+    int32_t wave_r0;     /* where the rings start (0 = 44) */
+    int32_t wave_span;   /* how far they open (0 = 190) */
+    bool rays;           /* 24 dashes leaping out */
 } fx_burst_cfg_t;
 lv_obj_t *fx_burst_create(lv_obj_t *parent, int32_t cx, int32_t cy, const fx_burst_cfg_t *cfg);
 
@@ -70,28 +62,37 @@ void fx_words(lv_obj_t *parent, const char *text, const lv_font_t *font, uint32_
 void fx_fly(lv_obj_t *img, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t scale0, int32_t scale1, uint32_t ms, uint32_t delay_ms, bool twirl);
 /* Biscuit's window switches on from the centre outwards (the pet is put back as it was after). */
 void fx_iris(lv_obj_t *pet, uint32_t ms, uint32_t delay_ms);
-/* Three dot rings (radius 132/145/157) spring into place round the centre and keep twinkling;
- * life_ms > 0 fades them out after that long. */
-void fx_halo(lv_obj_t *parent, const uint32_t colors[3], const lv_opa_t opas[3], uint32_t delay_ms, uint32_t life_ms);
 
-/* ---- glow (glow.c): little square lights on a grid that fade by themselves, made for an OLED.
- * A light is white-hot when lit and cools to its colour; a moving one leaves a tail. All share one
- * layer on top of the parent, gone when the last light is out. color 0 = the brand's mix. ---- */
-#define FX_GLOW_PARTY 255
-/* A circle of lights that opens from r0 to r1 and glitters as it goes. */
+/* ---- sparks (glow.c): the celebration's graphics, smooth shapes laid down in their colour. All
+ * of a parent's share one layer on top of it, gone when the last piece is. color 0 = the brand's
+ * mix (a ring or a bloom: cream). ---- */
+/* A breath of light, r px out from the centre, gone in half a second. */
+void fx_glow_bloom(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t r, uint32_t color, uint32_t delay_ms);
+/* A thin circle that opens from r0 to r1, slowing and thinning away. */
 void fx_glow_ring(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t r0, int32_t r1, uint32_t color, uint32_t ms, uint32_t delay_ms);
-/* A sparkle: a point, a plus, a diamond, four tips, gone. And n of them scattered over ms. */
+/* n dashes (8, 12 or 24) leap out from r0 to r1, every other one shorter, and shrink to dots. */
+void fx_glow_rays(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t r0, int32_t r1, int n, uint32_t color, uint32_t delay_ms);
+/* A sparkle: a four-point star that swells, settles and shrinks. And n of them scattered over ms. */
 void fx_glow_sparkle(lv_obj_t *parent, int32_t cx, int32_t cy, uint32_t color, uint32_t delay_ms);
 void fx_glow_sparkles(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t radius, int n, uint32_t color, uint32_t ms);
-/* Confetti as lights: n fly out of a point (speed px/s), slow, and fall with tails. */
+/* Confetti: n pieces thrown out of a point (speed px/s), slowed by the air, tumbling down. */
 void fx_glow_shoot(lv_obj_t *parent, int32_t cx, int32_t cy, int n, int32_t speed, uint32_t color, uint32_t delay_ms);
-/* A firework: a light climbs from the foot of the screen to (cx, cy) and opens. */
+/* n small dots thrown one way (angle -90 = up, give or take spread). */
+void fx_glow_spray(lv_obj_t *parent, int32_t cx, int32_t cy, int n, int32_t angle_deg, int32_t spread_deg, int32_t speed, uint32_t color);
+/* A firework: a point climbs from the foot of the screen to (cx, cy) and opens. */
 void fx_glow_firework(lv_obj_t *parent, int32_t cx, int32_t cy, uint32_t color, uint32_t delay_ms);
-/* Lights drift down from the top for ms. */
+/* n sparkles that keep coming, each time somewhere new within radius, until the parent goes. */
+void fx_glow_twinkle(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t radius, int n, uint32_t color);
+/* The parent's sparks go just under `front` (one of its children) instead of on top of
+ * everything: the header, the hill and the buttons stay clean. Call it before the effects. */
+void fx_glow_under(lv_obj_t *parent, lv_obj_t *front);
+/* Confetti drifts down from the top for ms (0 = until the parent goes). */
 void fx_glow_rain(lv_obj_t *parent, uint32_t color, uint32_t ms, uint32_t delay_ms);
 
 /* ---- small touches ---- */
 void fx_ripple(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t r0, int32_t r1, uint32_t color);
 void fx_ripple_from(lv_obj_t *around, int32_t r0, int32_t r1, uint32_t color);
+/* The pop round something just ticked (r: its own radius): a ring and eight short rays. */
+void fx_tick_pop(lv_obj_t *around, int32_t r, uint32_t color);
 void fx_twinkle(lv_obj_t *parent, int32_t cx, int32_t cy, int32_t radius, int n, uint32_t color, uint32_t ms);
 void fx_count(lv_obj_t *label, int from, int to, const char *fmt, uint32_t ms);

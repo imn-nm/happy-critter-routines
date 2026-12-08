@@ -193,7 +193,8 @@ static void set_header(const char *icon, const char *title)
     header_set(&pl.head, ui_clock(), NULL, HEADER_PILL, PILL_DONE, "kite", pl.left_text);
 }
 
-/* A 128 px shade at the top and a 152 px one at the bottom so the words read over the room. */
+/* A 128 px shade at the top and a 152 px one at the bottom so the words read over the room: light
+ * ones (they were 230, which hid the room and made it look cropped to a band; 2026-12-08). */
 static lv_obj_t *shade(lv_obj_t *parent, int32_t y, int32_t h, bool down)
 {
     lv_obj_t *o = ui_box(parent);
@@ -203,8 +204,8 @@ static lv_obj_t *shade(lv_obj_t *parent, int32_t y, int32_t h, bool down)
     lv_grad_dsc_t *gd = &g[down ? 1 : 0];
     gd->dir = LV_GRAD_DIR_VER;
     gd->stops_count = 2;
-    gd->stops[0].color = COL(C_INK); gd->stops[0].opa = down ? LV_OPA_TRANSP : 230; gd->stops[0].frac = 0;
-    gd->stops[1].color = COL(C_INK); gd->stops[1].opa = down ? 230 : LV_OPA_TRANSP; gd->stops[1].frac = 255;
+    gd->stops[0].color = COL(C_INK); gd->stops[0].opa = down ? LV_OPA_TRANSP : 150; gd->stops[0].frac = 0;
+    gd->stops[1].color = COL(C_INK); gd->stops[1].opa = down ? 170 : LV_OPA_TRANSP; gd->stops[1].frac = 255;
     lv_obj_set_style_bg_grad(o, gd, 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     return o;
@@ -299,6 +300,7 @@ static lv_obj_t *choice(lv_obj_t *row, bool on, bool nothing, lv_event_cb_t cb, 
     }
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_style_bg_color(b, COL(C_HILL_LINE), LV_STATE_PRESSED);
+    ui_squish(b);
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, (void *)arg);
     return b;
 }
@@ -443,49 +445,42 @@ static void editor_open(int page)
     hal_play(HAL_SOUND_TICK);
 }
 
-/* Bath time's steps: soap Scrub, shower Rinse, wind Dry. The one under way has a lime outline, the
- * done ones a mint tick. */
-static lv_obj_t *bath_pill(lv_obj_t *parent, const char *icon, const char *text, int state, int32_t x)
-{
-    lv_obj_t *c = ui_row(parent, 4);
-    lv_obj_set_size(c, 98, 44);
-    lv_obj_set_pos(c, x, 26);
-    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    ui_style_card(c, C_RAISED, LV_RADIUS_CIRCLE, C_ACTION, state == 1 ? LV_OPA_COVER : 0);
-    if (state == 1) lv_obj_set_style_border_width(c, 2, 0);
-    uint32_t col = state == 1 ? C_ACTION : state == 2 ? C_DONE : C_TEXT_MUTED;
-    ui_icon(c, state == 2 ? "check" : icon, 20, col);
-    ui_label(c, F_LABEL, col, text);
-    return c;
-}
-
-/* Bath time: the three steps, and under them a bar for how far this one has got (it fills as the
- * child scrubs, rinses, dries; the steps are rebuilt only when one is done) */
+/* Bath time: one thing to read, as in the other games. The step under way as a status pill, and
+ * under it three short bars (Scrub, Rinse, Dry) that fill in mint as the child scrubs, rinses and
+ * dries. Nothing here looks tappable (it was three pills, the one under way outlined in lime, which
+ * read as buttons; 2026-12-08). */
 static void bath_controls(const game_ui_t *ui)
 {
-    char sig[16];
-    snprintf(sig, sizeof sig, "bath%d", ui->step);
-    if (strcmp(sig, pl.sig)) {
-        strcpy(pl.sig, sig);
-        lv_obj_clean(pl.bottom);
-        pl.score = NULL;
-        static const char *const STEPS[3] = { "Scrub", "Rinse", "Dry" };
-        static const char *const ICONS[3] = { "soap", "shower", "wind" };
-        for (int i = 0; i < 3; i++) {
-            lv_obj_t *c = bath_pill(pl.bottom, ICONS[i], STEPS[i], i == ui->step ? 1 : i < ui->step ? 2 : 0, 80 + i * 104);
-            if (i == ui->step) fx_pop(c, 0);
+    {
+        char psig[16];
+        int step = ui->step > 3 ? 3 : ui->step;
+        snprintf(psig, sizeof psig, "bath%d", step);
+        if (strcmp(psig, pl.sig)) {
+            strcpy(pl.sig, psig);
+            lv_obj_clean(pl.bottom);
+            static const char *const STEPS[4] = { "Scrub", "Rinse", "Dry", "All clean!" };
+            static const char *const ICONS[4] = { "soap", "shower", "wind", "check" };
+            pl.score = status_pill_create(pl.bottom, ICONS[step], STEPS[step], C_BONE);
+            lv_obj_update_layout(pl.score);
+            lv_obj_align(pl.score, LV_ALIGN_TOP_MID, 0, 38);
+            fx_pop(pl.score, 0);
+            pl.bar_fill = NULL;
+            for (int i = 0; i < 3; i++) {
+                lv_obj_t *track = ui_box(pl.bottom);
+                lv_obj_set_size(track, 46, 8);
+                lv_obj_set_pos(track, CENTER - 77 + i * 54, 88);
+                ui_style_card(track, i < step ? C_DONE : C_CHIP, 4, 0, 0);
+                if (i == step) {
+                    pl.bar_fill = ui_box(track);
+                    lv_obj_set_height(pl.bar_fill, 8);
+                    ui_style_card(pl.bar_fill, C_DONE, 4, 0, 0);
+                }
+            }
         }
-        lv_obj_t *track = ui_box(pl.bottom);
-        lv_obj_set_size(track, 200, 12);
-        lv_obj_set_pos(track, CENTER - 100, 80);
-        ui_style_card(track, C_CHIP, 6, 0, 0);
-        pl.bar_fill = ui_box(track);
-        lv_obj_set_height(pl.bar_fill, 12);
-        ui_style_card(pl.bar_fill, ui->step >= 3 ? C_DONE : C_ACTION, 6, 0, 0);
-    }
-    if (pl.bar_fill) {
-        int32_t w = (int32_t)lroundf(12 + (ui->step >= 3 ? 1 : ui->progress) * 188);
-        if (lv_obj_get_width(pl.bar_fill) != w) lv_obj_set_width(pl.bar_fill, w);
+        if (pl.bar_fill) {
+            int32_t w = (int32_t)lroundf(8 + ui->progress * 38);
+            if (lv_obj_get_width(pl.bar_fill) != w) lv_obj_set_width(pl.bar_fill, w);
+        }
     }
 }
 
@@ -613,6 +608,7 @@ static void game_circle(int i, bool picture)
     lv_obj_set_style_border_width(c, picture ? 3 : 2, 0);
     if (picture) lv_obj_set_style_border_color(c, lv_color_mix(lv_color_hex(GAME_COLOR[i]), COL(C_RAISED), 150), 0);
     lv_obj_set_style_bg_color(c, COL(C_CHIP), LV_STATE_PRESSED);
+    ui_squish(c);
     lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(c, on_game_circle, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     const char *icon = GAME_CIRCLES[i].classic ? CLASSIC[GAME_CIRCLES[i].id].icon : MENU[GAME_CIRCLES[i].id].icon;
@@ -883,6 +879,7 @@ void play_open(int32_t seconds_left, const char *next_title, const char *next_ic
         lv_obj_set_style_border_color(wb, COL(C_ACTION), 0);
         lv_obj_set_style_border_opa(wb, LV_OPA_COVER, 0);
         lv_obj_set_style_bg_color(wb, COL(C_CHIP), LV_STATE_PRESSED);
+        ui_squish(wb);
         lv_obj_add_flag(wb, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_ext_click_area(wb, 8);
         lv_obj_add_event_cb(wb, on_back_to_wheel, LV_EVENT_CLICKED, NULL);

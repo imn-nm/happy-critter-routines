@@ -192,7 +192,6 @@ void rewards_page_create(lv_obj_t *page, page_cb_t cb)
     rw.pips = star_pips_create(page, 36, 46);
     lv_obj_set_pos(rw.pips, CENTER - (4 * 46 + 36) / 2, 68);
     ui_show(rw.pips, false);
-    page_dots_create(page, 0);
     rw.empty = note_create(page, 230);
     ui_set_text(rw.empty, "No rewards yet.\nA grown-up can add some.");
     ui_show(rw.empty, false);
@@ -237,6 +236,7 @@ static void shelf(const day_reward_t *rd, int idx, int stars, bool just)
         lv_obj_add_flag(pl.root, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_ext_click_area(pl.root, 10);
         lv_obj_set_style_bg_color(pl.root, COL(C_TEXT), LV_STATE_PRESSED);
+        ui_squish(pl.root);
         lv_obj_add_event_cb(pl.root, on_ask_tap, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
     }
     lv_obj_update_layout(pl.root);
@@ -316,6 +316,7 @@ static void shelf_pic(const day_reward_t *rd, int idx, int stars, bool just)
             lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_ext_click_area(b, 10);
             lv_obj_set_style_bg_color(b, COL(C_TEXT), LV_STATE_PRESSED);
+            ui_squish(b);
             lv_obj_add_event_cb(b, on_ask_tap, LV_EVENT_CLICKED, (void *)(intptr_t)idx);
         }
         if (just) fx_pop(b, 0);
@@ -463,9 +464,7 @@ static bool tick_in_place(int idx, bool picture)
     lv_obj_get_coords(chk, &a);
     lv_obj_get_coords(ch.page, &pg);
     int32_t ex = (a.x1 + a.x2) / 2 - pg.x1, ey = (a.y1 + a.y2) / 2 - pg.y1;
-    fx_burst_cfg_t cfg = { .waves = 1, .wave_r0 = 10, .wave_span = 80 };
-    fx_burst_create(ch.page, ex, ey, &cfg);
-    fx_confetti(ch.page, ex, ey, 16, FX_PARTY, 6, 120);
+    fx_confetti(ch.page, ex, ey, 12, FX_PARTY, 6, 120);   /* the box's own tick gives the ring and the rays */
     return true;
 }
 
@@ -486,7 +485,6 @@ void chores_page_create(lv_obj_t *page, page_cb_t cb)
     ch.wl.style = list_row_style;
     list_fade_create(page, CH_FADE_Y);
     header_create(page, &ch.head);
-    page_dots_create(page, 2);
     ch.empty = note_create(page, 200);
     ui_set_text(ch.empty, "Nothing to do right now.\nBiscuit says thanks!");
 }

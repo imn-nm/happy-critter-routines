@@ -10,12 +10,14 @@
 #include <stdio.h>
 
 #define PI_F 3.14159265f
-#define SIZE 300          /* the widget; the wheel is centred in it */
-#define SLICE_R 135       /* MyToki 2 "Wheel": 270 px of calm slices */
-#define ICON_R 84         /* each slice's icon with its word under it, centred this far out */
-#define LABEL_R 84
-#define HUB_RING_R 42     /* the screen-black ring round the hub */
-#define HUB_R 36          /* the lime Spin button */
+#define SIZE 340          /* the widget; the wheel is centred in it */
+#define SLICE_R 152       /* 304 px of slices, each a dusk of its own colour (was 270, two plain tones; 2026-12-08) */
+#define ICON_R 101        /* each slice's icon with its word under it, centred this far out */
+#define LABEL_R 101
+#define HUB_RING_R 50     /* the screen-coloured ring round the hub */
+#define HUB_R 43          /* the lime Spin button */
+#define ICON_PX 36
+#define RIM 7             /* the rim round the slices, with a small warm lamp at every seam */
 #define MAXOPT 8
 
 /* The icons' colours, clockwise from the top: Draw sky, Lego lavender, Read carrot, Outside mint,
@@ -112,7 +114,7 @@ static void wheel_draw(lv_event_t *e)
         lv_draw_arc_dsc_init(&a);
         a.center.x = (int32_t)lroundf(cx);
         a.center.y = (int32_t)lroundf(cy);
-        a.color = COL(i % 2 == 0 ? C_CHIP : C_RAISED);
+        a.color = lv_color_mix(COL(wheel_color(i)), COL(C_RAISED), i % 2 == 0 ? 74 : 54);   /* each slice a dusk of its own colour */
         a.opa = LV_OPA_COVER;
         a.width = SLICE_R;
         a.radius = SLICE_R;
@@ -135,6 +137,25 @@ static void wheel_draw(lv_event_t *e)
         ln.p2.y = cy - SLICE_R * cosf(sa);
         lv_draw_line(layer, &ln);
     }
+    {   /* the rim, and a small warm lamp on it at every seam */
+        lv_draw_arc_dsc_t r;
+        lv_draw_arc_dsc_init(&r);
+        r.center.x = (int32_t)lroundf(cx);
+        r.center.y = (int32_t)lroundf(cy);
+        r.color = COL(C_CHIP);
+        r.opa = LV_OPA_COVER;
+        r.width = RIM;
+        r.radius = SLICE_R + RIM;
+        r.start_angle = 0;
+        r.end_angle = 360;
+        lv_draw_arc(layer, &r);
+        bool flash = lv_tick_get() < w->flash_until && (lv_tick_get() / 180) % 2;
+        for (int i = 0; i < w->n; i++) {
+            float sa = (i * slice + w->angle - slice / 2) * PI_F / 180;
+            dot(layer, cx + (SLICE_R + RIM / 2.0f) * sinf(sa), cy - (SLICE_R + RIM / 2.0f) * cosf(sa), 5.5f, C_SCREEN, LV_OPA_COVER);
+            dot(layer, cx + (SLICE_R + RIM / 2.0f) * sinf(sa), cy - (SLICE_R + RIM / 2.0f) * cosf(sa), 3.5f, C_BUTTER, flash ? LV_OPA_COVER : 200);
+        }
+    }
     /* the icon and word on each slice, upright (the younger child's: a bigger picture alone) */
     for (int i = 0; i < w->n; i++) {
         float ma = (i * slice + w->angle) * PI_F / 180;
@@ -150,11 +171,11 @@ static void wheel_draw(lv_event_t *e)
             lv_draw_image(layer, &im, &ia);
             continue;
         }
-        float ix = cx + ICON_R * sinf(ma), iy = cy - ICON_R * cosf(ma) - 13;
-        im.src = icon_find(wheel_icon_for(w->opt[i]), 24);
-        lv_area_t ia = { (int32_t)ix - 12, (int32_t)iy - 12, (int32_t)ix + 11, (int32_t)iy + 11 };
+        float ix = cx + ICON_R * sinf(ma), iy = cy - ICON_R * cosf(ma) - (ICON_PX / 2 + 1);
+        im.src = icon_find(wheel_icon_for(w->opt[i]), ICON_PX);
+        lv_area_t ia = { (int32_t)ix - ICON_PX / 2, (int32_t)iy - ICON_PX / 2, (int32_t)ix + ICON_PX / 2 - 1, (int32_t)iy + ICON_PX / 2 - 1 };
         lv_draw_image(layer, &im, &ia);
-        float lx = cx + LABEL_R * sinf(ma), ly = cy - LABEL_R * cosf(ma) + 14;
+        float lx = cx + LABEL_R * sinf(ma), ly = cy - LABEL_R * cosf(ma) + (ICON_PX > 24 ? 18 : 14);
         lv_draw_label_dsc_t lb;
         lv_draw_label_dsc_init(&lb);
         lb.font = F_LABEL;
@@ -171,14 +192,14 @@ static void wheel_draw(lv_event_t *e)
     lv_draw_triangle_dsc_init(&t);
     t.color = COL(C_SCREEN);
     t.opa = LV_OPA_COVER;
-    t.p[0].x = cx - 15; t.p[0].y = cy - SLICE_R - 13;
-    t.p[1].x = cx + 15; t.p[1].y = cy - SLICE_R - 13;
-    t.p[2].x = cx;      t.p[2].y = cy - SLICE_R + 13;
+    t.p[0].x = cx - 15; t.p[0].y = cy - SLICE_R - RIM - 13;
+    t.p[1].x = cx + 15; t.p[1].y = cy - SLICE_R - RIM - 13;
+    t.p[2].x = cx;      t.p[2].y = cy - SLICE_R - RIM + 13;
     lv_draw_triangle(layer, &t);
     t.color = COL(C_ACTION);
-    t.p[0].x = cx - 12; t.p[0].y = cy - SLICE_R - 11;
-    t.p[1].x = cx + 12; t.p[1].y = cy - SLICE_R - 11;
-    t.p[2].x = cx;      t.p[2].y = cy - SLICE_R + 9;
+    t.p[0].x = cx - 12; t.p[0].y = cy - SLICE_R - RIM - 11;
+    t.p[1].x = cx + 12; t.p[1].y = cy - SLICE_R - RIM - 11;
+    t.p[2].x = cx;      t.p[2].y = cy - SLICE_R - RIM + 9;
     lv_draw_triangle(layer, &t);
 }
 
@@ -227,7 +248,7 @@ static void spin_done(lv_anim_t *a)
     hal_play(HAL_SOUND_DONE);
     fx_spring(w->card, 0);
     int32_t cx = lv_obj_get_x(obj) + lv_obj_get_width(obj) / 2, cy = lv_obj_get_y(obj) + lv_obj_get_height(obj) / 2;
-    fx_burst_cfg_t cfg = { .waves = 2, .wave_r0 = 40, .wave_span = 190 };
+    fx_burst_cfg_t cfg = { .waves = 0 };   /* no rings (user, 2026-12-08) */
     fx_burst_create(lv_obj_get_parent(obj), cx, cy, &cfg);
     fx_confetti(lv_obj_get_parent(obj), cx, cy, 40, FX_PARTY, 6, 200);
     w->flash_until = lv_tick_get() + 1400;
@@ -301,6 +322,7 @@ lv_obj_t *wheel_create(lv_obj_t *parent, wheel_result_cb_t cb)
     lv_obj_center(w->hub);
     ui_style_card(w->hub, C_ACTION, LV_RADIUS_CIRCLE, 0, 0);
     lv_obj_set_style_bg_color(w->hub, COL(C_TEXT), LV_STATE_PRESSED);
+    ui_squish(w->hub);
     lv_obj_add_flag(w->hub, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(w->hub, 6);
     lv_obj_add_event_cb(w->hub, on_hub, LV_EVENT_CLICKED, obj);

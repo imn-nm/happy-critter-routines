@@ -150,10 +150,57 @@ static uint32_t solid_key(const led_args_t *a)
     uint32_t pitch;
     memcpy(&pitch, &a->pitch, sizeof pitch);
     const uint32_t v[] = { (uint32_t)(uintptr_t)a->buf, (uint32_t)a->d, pitch, (uint32_t)a->cx, (uint32_t)a->cy,
-                           a->dim, a->bg, (uint32_t)(uintptr_t)pal, a->extend, a->room_fade };
+                           a->dim, a->bg, (uint32_t)(uintptr_t)pal, a->extend, a->room_fade,
+                           (uint32_t)(uintptr_t)a->backdrop, a->room_off };
     uint32_t h = 2166136261u;
     for (unsigned k = 0; k < sizeof v / sizeof v[0]; k++) { h ^= v[k]; h *= 16777619u; }
     return h | 1;   /* never 0, which a fresh cache holds */
+}
+
+/* The backdrop of the render under way: its colours as the canvas takes them (faded, dimmed), and the
+ * picture's cell under each canvas pixel. */
+static uint16_t bd565[256];
+static rgbf_t bd_rgb[256];
+static uint8_t bd_map[512];
+static const uint8_t *bd_px;
+
+static void backdrop_begin(const led_args_t *a, rgbf_t bg)
+{
+    bd_px = a->backdrop && !a->room_off && a->d <= 512 ? a->backdrop->px : NULL;
+    if (!bd_px) return;
+    const float room_k = (255 - a->room_fade) / 255.0f;
+    for (int i = 0; i < 256; i++) {
+        bd_rgb[i] = mix(bg, dimmed(rgb_of(a->backdrop->pal[i]), a->dim), room_k);
+        bd565[i] = to565(bd_rgb[i]);
+    }
+    /* the picture is drawn 3 px to a cell on a 466 screen, a pixel in from its corner */
+    for (int x = 0; x < a->d; x++) {
+        int c = (x * 468 / a->d + 1) / 3;
+        bd_map[x] = (uint8_t)(c >= LED_SCENE_G ? LED_SCENE_G - 1 : c);
+    }
+}
+
+/* The backdrop over [x0, x1) x [y0, y1), cut to the circle with a soft rim. */
+static void backdrop_fill(const led_args_t *a, int x0, int y0, int x1, int y1, rgbf_t bg)
+{
+    const float R = a->d / 2.0f, in2 = (R - 1.0f) * (R - 1.0f);
+    const uint16_t bg565 = to565(bg);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > a->d) x1 = a->d;
+    if (y1 > a->d) y1 = a->d;
+    for (int y = y0; y < y1; y++) {
+        const uint8_t *row = bd_px + bd_map[y] * LED_SCENE_G;
+        uint16_t *out = a->buf + y * a->d;
+        float dy = y + 0.5f - R;
+        for (int x = x0; x < x1; x++) {
+            float dx = x + 0.5f - R, d2 = dx * dx + dy * dy;
+            uint8_t i = row[bd_map[x]];
+            if (d2 <= in2) { out[x] = bd565[i]; continue; }
+            float cov = R + 0.5f - sqrtf(d2);
+            out[x] = cov <= 0 ? bg565 : cov >= 1 ? bd565[i] : to565(mix(bg, bd_rgb[i], cov));
+        }
+    }
 }
 
 static uint16_t *cur;  /* this render's cells */
@@ -227,9 +274,11 @@ static led_rect_t solid_render(const led_args_t *a)
     }
     const uint32_t key = solid_key(a);
     const bool full = !c || !c->cells || c->key != key;
+    backdrop_begin(a, bg);
     if (full) {
         const uint16_t bg565 = to565(bg);
-        for (int k = 0; k < a->d * a->d; k++) a->buf[k] = bg565;
+        if (bd_px) backdrop_fill(a, 0, 0, a->d, a->d, bg);
+        else for (int k = 0; k < a->d * a->d; k++) a->buf[k] = bg565;
         dirty = (led_rect_t){ 0, 0, a->d, a->d };
     }
     const rgbf_t lime = dimmed(rgb_of(0xDCEF70), a->dim);
@@ -239,6 +288,12 @@ static led_rect_t solid_render(const led_args_t *a)
             int li = (j + n) * side + (i + n);
             uint16_t idx = cur[li];
             if (full ? !idx : c->cells[li] == idx) continue;
+            if (!idx && bd_px) {   /* a cell he has left: the room's picture comes back */
+                int x0 = cell_start(R, P, i), x1 = cell_start(R, P, i + 1), y0 = cell_start(R, P, j), y1 = cell_start(R, P, j + 1);
+                backdrop_fill(a, x0, y0, x1, y1, bg);
+                grow(&dirty, x0 < 0 ? 0 : x0, y0 < 0 ? 0 : y0, x1 > a->d ? a->d : x1, y1 > a->d ? a->d : y1);
+                continue;
+            }
             rgbf_t col = idx == SPARK_IDX ? lime : idx ? dimmed(rgb_of(pal[idx & 0xFF]), a->dim) : bg;
             if (idx & LED_FADED) col = mix(bg, col, room_k);
             square(a, i, j, P, edge, col, bg, full ? NULL : &dirty);

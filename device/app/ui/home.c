@@ -514,7 +514,7 @@ void home_create(lv_obj_t *page, home_cb_t cb)
 
     /* free time: the activity wheel, the hub at (233, 238) */
     h.wheel = wheel_create(page, on_wheel);
-    lv_obj_set_pos(h.wheel, 83, 88);
+    lv_obj_set_pos(h.wheel, 63, 68);   /* 340 wide, centred at 233, 238 */
 
     /* running late: the message and the worm eating free time */
     h.overdue = ui_box(page);
@@ -577,6 +577,7 @@ void home_create(lv_obj_t *page, home_cb_t cb)
     lv_obj_set_pos(h.step, CENTER - STEP_D / 2, CENTER - STEP_D / 2);
     ui_style_card(h.step, C_ACTION, LV_RADIUS_CIRCLE, 0, 0);
     lv_obj_set_style_bg_color(h.step, COL(C_TEXT), LV_STATE_PRESSED);
+    ui_squish(h.step);
     lv_obj_add_flag(h.step, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(h.step, on_step_one, LV_EVENT_CLICKED, NULL);
     lv_obj_set_style_transform_pivot_x(h.step, STEP_D / 2, 0);
@@ -619,7 +620,7 @@ void home_create(lv_obj_t *page, home_cb_t cb)
     spark_timer = lv_timer_create(spark_tick, SPARK_TICK_MS, NULL);
     lv_timer_pause(spark_timer);
 
-    hill_create(page, &h.hill, on_hill);
+    hill_create(drawer_root() ? drawer_root() : page, &h.hill, on_hill);   /* in the drawer: it stays put while the pages turn */
 
     /* a note at y 322 (Figma "Note"): a step, a reminder, "2 to finish" */
     lime_card_create(page, &h.card, 0);
@@ -798,6 +799,9 @@ void home_render(const home_view_t *v)
         if (v->wake) pet_wake_up(h.pet);
     }
     ui_reveal(h.wheel, v->mid == MID_WHEEL, 16);
+    /* room for the wheel: the time left a little higher, the button a little lower */
+    lv_obj_set_style_translate_y(h.hdr.root, v->mid == MID_WHEEL ? -22 : 0, 0);
+    drawer_set_home_dy(v->mid == MID_WHEEL ? 12 : 0);
     wheel_set_pictures(h.wheel, v->picture);
     ui_reveal(h.steps.list, v->mid == MID_STEPS, 16);
     ui_reveal(h.steps_fade, v->mid == MID_STEPS, 0);
@@ -931,46 +935,38 @@ void home_parallax(float t)
 {
     int32_t back = (int32_t)lroundf(-t * SCREEN_W * 0.10f), front = (int32_t)lroundf(t * SCREEN_W * 0.08f);
     lv_obj_t *backs[] = { h.pet, h.faint, h.scrim, h.wheel };
-    lv_obj_t *fronts[] = { h.hdr.root, h.left, h.right, h.hill.root, h.card.root, h.bubble.root, h.bubble.tail };
+    lv_obj_t *fronts[] = { h.hdr.root, h.left, h.right, h.card.root, h.bubble.root, h.bubble.tail };   /* not the hill: the drawer stays put */
     for (size_t i = 0; i < sizeof backs / sizeof *backs; i++) if (lv_obj_get_style_translate_x(backs[i], 0) != back) lv_obj_set_style_translate_x(backs[i], back, 0);
     for (size_t i = 0; i < sizeof fronts / sizeof *fronts; i++) if (lv_obj_get_style_translate_x(fronts[i], 0) != front) lv_obj_set_style_translate_x(fronts[i], front, 0);
 }
 
-/* A little joy on the day's wins, in lights (glow.c). Done: a flash, two rings of lights opening,
- * confetti lights with tails, sparkles; "Done!" springs in, Biscuit's hops throw sparks. The whole
- * day or an event ready: bigger, with fireworks, a drift of lights and the halo rings. Hello (I'm
- * up, welcome home): a hop and sparkles. */
+/* A little joy on the day's wins (the shapes are glow.c's). Done: a breath of light, a mint ring
+ * that opens with a cream one after it, twelve rays leaping out, a throw of confetti and a few
+ * sparkles; "Done!" springs in, Biscuit's hops throw sparks. The whole day or an event ready:
+ * bigger, with three rings, fireworks and confetti drifting down after. Hello (I'm
+ * up, welcome home): a hop and sparkles. Nothing shakes: the screen stays still and the joy moves
+ * over it. */
 void home_celebrate(home_fx_t kind)
 {
     if (!h.page) return;
-    static const uint32_t HALO[3] = { C_ACTION, C_CARROT, C_SYSTEM };
-    static const lv_opa_t FULL[3] = { LV_OPA_COVER, LV_OPA_COVER, LV_OPA_COVER };
-    fx_burst_cfg_t cfg = { .burst_at = 0, .flash_r = 200, .waves = 0, .rays = false };
+    fx_glow_under(h.page, h.card.root);   /* in the room: under Biscuit's words, the buttons and the header (the hill is in the drawer, over the page) */
     switch (kind) {
     case HOME_FX_DONE:
-        fx_burst_create(h.page, CENTER, CENTER, &cfg);
-        fx_glow_ring(h.page, CENTER, CENTER, 90, 230, 0, 700, 0);
-        fx_glow_ring(h.page, CENTER, CENTER, 90, 190, C_BUTTER, 700, 160);
-        fx_glow_shoot(h.page, CENTER, CENTER, 32, 420, 0, 0);
-        fx_glow_sparkles(h.page, CENTER, CENTER, 190, 7, C_BUTTER, 1500);
-        fx_jolt(h.page, 5, 800, 0);
+        fx_glow_bloom(h.page, CENTER, CENTER, 150, C_DONE, 0);
+        fx_glow_rays(h.page, CENTER, CENTER, 96, 178, 12, 0, 40);
+        fx_glow_shoot(h.page, CENTER, CENTER, 22, 430, 0, 80);
+        fx_glow_sparkles(h.page, CENTER, CENTER, 190, 5, C_BUTTER, 1300);
         fx_spring(h.hdr.pill.root, 80);
         break;
     case HOME_FX_BIG:
-        cfg.flash_r = 290;
-        cfg.rays = true;
-        fx_burst_create(h.page, CENTER, CENTER, &cfg);
-        fx_glow_ring(h.page, CENTER, CENTER, 90, 230, 0, 700, 0);
-        fx_glow_ring(h.page, CENTER, CENTER, 90, 230, C_BUTTER, 800, 140);
-        fx_glow_ring(h.page, CENTER, CENTER, 90, 230, 0, 900, 300);
-        fx_glow_shoot(h.page, CENTER, CENTER, 44, 480, 0, 0);
+        fx_glow_bloom(h.page, CENTER, CENTER, 190, C_ACTION, 0);
+        fx_glow_rays(h.page, CENTER, CENTER, 96, 196, 24, 0, 40);
+        fx_glow_shoot(h.page, CENTER, CENTER, 34, 480, 0, 80);
         fx_glow_firework(h.page, 130, 150, 0, 700);
         fx_glow_firework(h.page, 330, 130, 0, 1100);
         fx_glow_firework(h.page, 233, 110, C_BUTTER, 1500);
         fx_glow_rain(h.page, 0, 1800, 1900);
-        fx_glow_sparkles(h.page, CENTER, CENTER, 200, 10, C_BUTTER, 3200);
-        fx_jolt(h.page, 6, 900, 0);
-        fx_halo(h.page, HALO, FULL, 160, 3000);
+        fx_glow_sparkles(h.page, CENTER, CENTER, 200, 12, C_BUTTER, 3600);
         fx_spring(h.hdr.pill.root, 80);
         break;
     default:

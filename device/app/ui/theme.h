@@ -21,32 +21,33 @@
 #endif
 
 /* ---- colours: the MyToki 2 · Color tokens ---- */
-#define C_SCREEN    0x000000  /* bg/screen */
-#define C_HILL      0x0E1221  /* bg/hill: the curve at the bottom, sunken rows */
-#define C_RAISED    0x181E36  /* bg/raised: nav buttons, cards, rows */
-#define C_CHIP      0x2C3558  /* bg/chip: calm pills, unlit dots, outlines */
-#define C_HILL_LINE 0x4F5884  /* line/hill: the hairline on the hill */
-#define C_FAINT     0x20294A  /* line/faint: the empty graphic circle */
+#define C_SCREEN    0x120E18  /* bg/screen */
+#define C_HILL      0x1D1726  /* bg/hill: the curve at the bottom, sunken rows */
+#define C_RAISED    0x2B2334  /* bg/raised: nav buttons, cards, rows */
+#define C_CHIP      0x43384E  /* bg/chip: calm pills, unlit dots, outlines */
+#define C_HILL_LINE 0x6E5F7A  /* line/hill: the hairline on the hill */
+#define C_FAINT     0x2E2638  /* line/faint: the empty graphic circle */
 #define C_TEXT      0xF9F5E1  /* text/primary */
-#define C_TEXT_MUTED 0x9A9DAB /* text/muted */
+#define C_TEXT_MUTED 0xA79CA8 /* text/muted */
 #define C_CLOCK     0xFFFFFF  /* the time, on every screen (the header's clock, the night clock): pure white */
-#define C_NEXT_LABEL 0x8F93B8 /* text/next-label: "Next" and its time (was 6C6F95: too faint on the hill; audit, 2026-12-02) */
-#define C_NEXT_TASK 0xAAB4FF  /* text/next-task: the next task and its icon */
-#define C_CALM      0xBDB5F5  /* text/calm: words in a calm pill */
-#define C_ON_COLOR  0x20294A  /* text/on-color: words on lime, amber, coral, lavender, cream */
-#define C_TRACK     0x181E36  /* timer/track: the unlit dashes */
+#define C_NEXT_LABEL 0xA898AE /* text/next-label: "Next" and its time (was 6C6F95: too faint on the hill; audit, 2026-12-02) */
+#define C_NEXT_TASK 0xD5C3E0  /* text/next-task: the next task and its icon */
+#define C_CALM      0xD2C4DA  /* text/calm: words in a calm pill */
+#define C_ON_COLOR  0x2B2334  /* text/on-color: words on lime, amber, coral, lavender, cream */
+#define C_TRACK     0x2B2334  /* timer/track: the unlit dashes */
 #define C_PLENTY    0x65CDAA  /* timer/plenty: 10 min or more left */
 #define C_HURRY     0xFFCD4D  /* timer/hurry: under 10 min */
 #define C_LATE_RING 0xFF5C5F  /* timer/late: running over */
-#define C_NIGHT     0x879BFF  /* timer/night, status/night */
+#define C_NIGHT     0x9AA3D6  /* timer/night, status/night */
 #define C_ACTION    0xDCEF70  /* role/action: anything you tap to do something, nav icons */
-#define C_SYSTEM    0xA89AF0  /* role/system: the device telling you something */
+#define C_SYSTEM    0xB49CC0  /* role/system: the device telling you something */
 #define C_PET       0xF9F5E1  /* role/pet: Biscuit's bubble */
 #define C_DONE      0x65CDAA  /* status/done: done, free time */
 #define C_STAR      0xFFCD4D  /* status/star: stars */
 #define C_LATE      0xFF8F91  /* status/late: the Late pill */
 #define C_PINK      0xEAB5DE  /* decor/pink */
 #define C_CARROT    0xFF813D  /* decor/carrot */
+
 
 /* the names the screens grew up with, now on the MyToki 2 tokens */
 #define C_INK       C_SCREEN

@@ -56,13 +56,20 @@ function session(at, planName = 'school-day.json', sec = 0) {
   };
   /* frames at the given ms offsets from now */
   const frames = (name, offsets) => { let t = 0; for (const o of offsets) { run(o - t); t = o; shot(name + '_' + String(o).padStart(4, '0')); } };
-  return { run, tap, swipe, resend, shot, frames, ex };
+  /* a film: a frame every 33 ms for ms, as build/fx/film/<name>/NNNN.png (tools/film.py makes the GIF) */
+  const film = (name, ms) => {
+    const dir = path.join(OUT, 'film', name);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    for (let t = 0, k = 0; t <= ms; t += 33, k++) { shot(path.join('film', name, String(k).padStart(4, '0'))); run(33); }
+  };
+  return { run, tap, swipe, resend, shot, frames, film, ex };
 }
 
 fs.mkdirSync(OUT, { recursive: true });
 const want = new Set(process.argv.slice(2));
 const scenes = {
-  done() { const s = session('15:45'); s.run(1500); s.ex.sim_button(); s.frames('done', [60, 200, 450, 800, 1500, 2600]); },
+  done() { const s = session('15:45'); s.run(1500); s.ex.sim_button(); s.frames('done', [60, 130, 200, 320, 450, 800, 1500, 2600]); },
   step() { const s = session('07:16'); s.run(1500); s.ex.sim_button(); s.run(3600); s.ex.sim_button(); s.frames('step', [40, 120, 250, 420, 700]); },
   stars() { const s = session('15:45'); s.run(1500); s.resend((p) => { p.child.stars += 3; p.child.star_note = 'For tidying up without asking'; }); s.frames('stars', [60, 300, 560, 700, 760, 840]); s.frames('starsb', [60, 260, 460, 760, 1260, 1860]); },
   approved() { const s = session('15:45'); s.run(1500); s.resend((p) => { const r = p.rewards[0]; r.state = 'approved'; }); s.frames('approved', [60, 300, 560, 700, 760, 840]); s.frames('approvedb', [60, 260, 460, 760, 1260, 1860]); },
@@ -71,6 +78,15 @@ const scenes = {
   menu() { const s = session('17:35'); s.run(1500); s.tap(296, 69); s.run(400); s.tap(233, 233); s.frames('menu', [40, 160, 300, 500, 800]); },
   choose() { const s = session('15:45'); s.run(1500); s.swipe(1); s.tap(150, 190); s.frames('choose', [40, 160, 300, 500]); s.tap(233, 377); s.frames('asked', [40, 160, 300, 500]); },
   reminder() { const s = session('17:54', 'school-day.json', 57); s.run(1500); s.run(1600); s.frames('reminder', [40, 160, 300, 500, 800]); },
+  /* films of the celebrations */
+  f_done() { const s = session('15:45'); s.run(1500); s.ex.sim_button(); s.film('done', 2600); },
+  f_stars() { const s = session('15:45'); s.run(1500); s.resend((p) => { p.child.stars += 3; p.child.star_note = 'For tidying up without asking'; }); s.film('stars', 3800); },
+  f_approved() { const s = session('15:45'); s.run(1500); s.resend((p) => { const r = p.rewards[0]; r.state = 'approved'; }); s.film('approved', 2800); },
+  f_step() { const s = session('07:16'); s.run(1500); s.ex.sim_button(); s.run(3600); s.ex.sim_button(); s.film('step', 1400); },
+  f_big() { const s = session('15:45'); s.run(1500); s.ex.sim_button(); s.run(1200); s.ex.sim_celebrate(1); s.film('big', 4600); },
+  f_chore() { const s = session('15:45'); s.run(1500); s.swipe(-1); s.run(600); s.ex.sim_button(); s.film('chore', 1600); },
+  f_wheel() { const s = session('17:35'); s.run(1500); s.tap(233, 233); s.run(2600); s.film('wheel', 2600); },
+  f_press() { const s = session('15:45'); s.run(1500); s.ex.sim_pointer(51, 233, 1); s.film('press', 240); s.ex.sim_pointer(51, 233, 0); },
   imup() { const s = session('07:00'); s.run(1500); s.ex.sim_button(); s.frames('imup', [60, 160, 400, 900, 1600]); },
 };
 for (const [name, fn] of Object.entries(scenes)) if (!want.size || want.has(name)) { fn(); console.log('scene', name); }

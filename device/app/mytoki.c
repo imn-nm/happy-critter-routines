@@ -590,6 +590,14 @@ static void on_land_sparks(lv_obj_t *pet, void *u)
 #define DEPTH_DROP 36        /* ...and sits this much lower */
 #define DEPTH_FADE 0.45f     /* ...at 55 % */
 
+/* The drawer at the foot hears where the carousel is (on the board too). */
+static void carousel_drawer(lv_event_t *e)
+{
+    (void)e;
+    bool has_rewards = !lv_obj_has_flag(app.pg_rewards, LV_OBJ_FLAG_HIDDEN);
+    drawer_set((float)lv_obj_get_scroll_x(app.carousel) / SCREEN_W - (has_rewards ? 1 : 0));
+}
+
 static void carousel_depth(lv_event_t *e)
 {
     (void)e;
@@ -672,6 +680,7 @@ static void on_scroll_end(lv_event_t *e)
     (void)e;
     /* LVGL sends one as the finger lifts, before the snap has moved anywhere; when that lift was a
      * swipe, on_base_swipe decides the page and the settled one after its animation lands here */
+    carousel_drawer(NULL);
     if (app.swipe_pending) return;
     int32_t x = lv_obj_get_scroll_x(app.carousel);
     int idx = (int)((x + SCREEN_W / 2) / SCREEN_W);
@@ -738,7 +747,7 @@ static bool can_lift_schedule(void)
  * settles back, under the sheet if the flick landed. A finger that a list or the carousel has
  * taken is left alone. */
 static bool leaning;
-static void lean_y(void *obj, int32_t v) { lv_obj_set_style_translate_y(obj, v, 0); }
+static void lean_y(void *obj, int32_t v) { lv_obj_set_style_translate_y(obj, v, 0); drawer_refresh(); }
 
 static void on_base_drag(int32_t dx, int32_t dy, bool end)
 {
@@ -768,6 +777,7 @@ static void on_base_drag(int32_t dx, int32_t dy, bool end)
     int32_t ty = (int32_t)lroundf(40.0f * (1.0f - expf(-(float)travel / 80.0f)));   /* gives, then resists */
     lv_anim_delete(pg, lean_y);
     lv_obj_set_style_translate_y(pg, up ? -ty : ty, 0);
+    drawer_refresh();
     leaning = true;
 }
 
@@ -2114,6 +2124,10 @@ void mytoki_start(void)
 
     app.carousel = ui_box(scr);
     lv_obj_set_size(app.carousel, SCREEN_W, SCREEN_H);
+    if (UI_DEPTH) {   /* black between the pages while they turn */
+        lv_obj_set_style_bg_color(app.carousel, lv_color_hex(0x000000), 0);
+        lv_obj_set_style_bg_opa(app.carousel, LV_OPA_COVER, 0);
+    }
     /* clickable, so a drag that starts on an empty part of a page still moves the pages */
     lv_obj_add_flag(app.carousel, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_ONE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(app.carousel, LV_DIR_HOR);
@@ -2123,6 +2137,7 @@ void mytoki_start(void)
     lv_obj_set_flex_flow(app.carousel, LV_FLEX_FLOW_ROW);
     lv_obj_add_event_cb(app.carousel, on_scroll_end, LV_EVENT_SCROLL_END, NULL);
     lv_obj_add_event_cb(app.carousel, carousel_depth, LV_EVENT_SCROLL, NULL);
+    lv_obj_add_event_cb(app.carousel, carousel_drawer, LV_EVENT_SCROLL, NULL);
     lv_obj_add_event_cb(app.carousel, on_scrolling, LV_EVENT_SCROLL, NULL);
     lv_obj_t **pages[3] = { &app.pg_rewards, &app.pg_home, &app.pg_chores };
     for (int i = 0; i < 3; i++) {
@@ -2135,9 +2150,17 @@ void mytoki_start(void)
         /* (not on the board, UI_DEPTH 0: its screen is round already, and a page's ground drawn as a
          * circle is a masked fill of the whole screen in every frame, about 29 ms of Home's 61 ms
          * on the board, measured 2026-12-04) */
-        if (UI_DEPTH) lv_obj_set_style_radius(*pages[i], LV_RADIUS_CIRCLE, 0);
+        if (UI_DEPTH) {
+            lv_obj_set_style_radius(*pages[i], LV_RADIUS_CIRCLE, 0);
+            /* each page a round screen of its own, on black: its ground is the screen's colour, so as the
+             * pages turn each reads as a disc and what its edge cuts is cut as the glass cuts it (on a
+             * clear ground the lists looked chopped in mid-air; user, 2026-12-08) */
+            lv_obj_set_style_bg_color(*pages[i], COL(C_SCREEN), 0);
+            lv_obj_set_style_bg_opa(*pages[i], LV_OPA_COVER, 0);
+        }
     }
     overlay_set_backdrop(app.pg_home);   /* the schedule sheet lifts off Home */
+    drawer_create(scr, app.pg_home);     /* the hill and the page dots: over the pages, and still while they turn */
     rewards_page_create(app.pg_rewards, on_reward_tap);
     home_create(app.pg_home, on_home);
     chores_page_create(app.pg_chores, on_chore);

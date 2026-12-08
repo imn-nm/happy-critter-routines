@@ -1,4 +1,5 @@
 #include "stage.h"
+#include "../pet/scene_data.h"
 #include "../pet/led.h"
 #include "../pet/pet.h"
 #include "../hal.h"
@@ -11,11 +12,17 @@ int front_x_for(int side_x, bool mirror) { return side_x + (mirror ? 5 : 2); }
 
 uint8_t stage_key(char key) { return (unsigned char)key < 128 ? pet_pal_key[(unsigned char)key] : 0; }
 
+static int stage_room;   /* which room's picture is behind the stage (scene_data.h) */
+
 void stage_clear(stage_t *s, pet_game_room_t room)
 {
     memset(s->room, 0, sizeof s->room);
     memset(s->body, 0, sizeof s->body);
     memset(s->walls, 0, sizeof s->walls);
+    /* the room is a picture behind the stage now (scene_data.h, 2026-12-08): the game's own things
+     * only on the grids. The bath has its own room without a tub, since the game brings one. */
+    stage_room = room == PET_GAME_GARDEN ? SCENE_ROOM_GARDEN : room == PET_GAME_BATH ? SCENE_ROOM_BATH_GAME : SCENE_ROOM_DEN;
+    return;
     led_blit(s->room, ST_W, ST_H, pet_game_rooms[room], ST_OX, ST_OY);
     led_blit(s->walls, ST_W, ST_H, pet_game_room_walls[room], ST_OX, ST_OY);
     /* the room carries on past the stage's edges to fill the circle: its edge cells, stretched */
@@ -181,7 +188,7 @@ led_rect_t stage_render(const stage_t *s, uint16_t *buf, led_cache_t *cache)
         .buf = buf, .d = STAGE_D, .pitch = STAGE_D / 116.0f,
         .room = s->room, .body = s->body, .fx = NULL, .walls = s->walls, .gw = ST_W, .gh = ST_H,
         .cx = LW / 2 + ST_OX, .cy = LH / 2 + ST_OY, .dim = 0, .bg = 0x040605, .sparkles = -1, .solid = true,
-        .cache = cache,
+        .backdrop = &scene_rooms[stage_room], .cache = cache,
     };
     return led_render(&a);
 }

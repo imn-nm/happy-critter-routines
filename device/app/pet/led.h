@@ -20,6 +20,14 @@ typedef struct {
 /* The pixels a render changed, [x0, x1) x [y0, y1); empty when x1 <= x0. */
 typedef struct { int x0, y0, x1, y1; } led_rect_t;
 
+/* A room as a picture: LED_SCENE_G x LED_SCENE_G cells of its own colours (pet/scene_data.h), stretched
+ * over the whole canvas behind Biscuit and whatever the grids hold. */
+#define LED_SCENE_G 156
+typedef struct {
+    const uint8_t *px;      /* LED_SCENE_G * LED_SCENE_G palette indices */
+    const uint32_t *pal;    /* 0xRRGGBB, 256 entries */
+} led_backdrop_t;
+
 typedef struct {
     uint16_t *buf;          /* d x d RGB565 */
     int d;
@@ -37,6 +45,8 @@ typedef struct {
     bool solid;             /* MyToki 2: plain pixel art, every cell a full square in its own colour (no LED dots) */
     uint8_t room_fade;      /* solid only: the room drawn this much towards bg (0 = as it is, 179 = at 30%);
                              * Biscuit and his effects stay as they are */
+    const led_backdrop_t *backdrop;   /* solid only: the room as a picture, where no cell is lit (NULL: bg);
+                             * room_fade and dim work on it as on room cells; room_off leaves it out */
     led_cache_t *cache;     /* solid only: repaint just what changed since the last render into buf (NULL: all of it) */
 } led_args_t;
 

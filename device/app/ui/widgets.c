@@ -552,7 +552,8 @@ static const lv_image_dsc_t *hill_image_at(int32_t top)
     uint8_t *hill_px = pic->px;
     lv_image_dsc_t *hill_img = &pic->img;
     const float cx = CENTER, cy = 146.5f, A = 400.0f, B = 146.5f;
-    const float fr = 0x0E, fg = 0x12, fb = 0x21, lr = 0x4F, lg = 0x58, lb = 0x84;
+    const float fr = (C_HILL >> 16) & 0xFF, fg = (C_HILL >> 8) & 0xFF, fb = C_HILL & 0xFF;
+    const float lr = (C_HILL_LINE >> 16) & 0xFF, lg = (C_HILL_LINE >> 8) & 0xFF, lb = C_HILL_LINE & 0xFF;
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < SCREEN_W; x++) {
             float u = (x + 0.5f - cx) / A, v = (y + 0.5f - cy) / B;
@@ -611,17 +612,73 @@ void page_dots_set(lv_obj_t *box, int page)
     }
 }
 
-lv_obj_t *page_dots_create(lv_obj_t *parent, int page)
+void drawer_refresh(void);
+
+/* ================================================================ the drawer */
+/* The hill at the foot of the three pages is one drawer that stays where it is while the pages turn
+ * under it (user, 2026-12-08: "it should only slide up/down based on screens but never slide side to
+ * side"). It lives in a clear layer of its own over the carousel: Home's hill (hill_create goes in
+ * here), the low band of Rewards and Chores, and one set of page dots. As the pages turn the drawer
+ * sinks from Home's height to the band's, what Home's hill says fading as it goes, and rises again
+ * on the way back; where Home has no curve, the band comes up from under the screen instead. */
+static struct {
+    lv_obj_t *root, *band, *dots, *home_page;
+    hill_t *home;
+    int32_t home_dy;      /* Home's hill a little lower (under the free-time wheel) */
+    float t;              /* where the carousel is: -1 Rewards, 0 Home, 1 Chores */
+} dr;
+
+lv_obj_t *drawer_create(lv_obj_t *parent, lv_obj_t *home_page)
 {
-    lv_obj_t *band = lv_image_create(parent);
-    lv_image_set_src(band, hill_image_at(FOOT_Y));
-    lv_obj_set_pos(band, 0, FOOT_Y);
-    lv_obj_remove_flag(band, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t *box = dots_build(parent);
-    page_dots_set(box, page);
-    lv_obj_update_layout(box);
-    lv_obj_set_pos(box, CENTER - lv_obj_get_width(box) / 2, 429);   /* Figma Rewards and Chores: 9 px under the band's top */
-    return box;
+    memset(&dr, 0, sizeof dr);
+    dr.home_page = home_page;
+    dr.root = ui_box(parent);
+    lv_obj_set_size(dr.root, SCREEN_W, SCREEN_H);
+    lv_obj_remove_flag(dr.root, LV_OBJ_FLAG_CLICKABLE);
+    dr.band = lv_image_create(dr.root);
+    lv_image_set_src(dr.band, hill_image_at(FOOT_Y));
+    lv_obj_set_pos(dr.band, 0, FOOT_Y);
+    lv_obj_remove_flag(dr.band, LV_OBJ_FLAG_CLICKABLE);
+    dr.dots = dots_build(dr.root);
+    lv_obj_add_flag(dr.dots, LV_OBJ_FLAG_FLOATING);
+    lv_obj_update_layout(dr.dots);
+    lv_obj_set_pos(dr.dots, CENTER - 21, HILL_Y + 80);   /* y 448 on every page: the dots never move (user, 2026-12-08) */
+    return dr.root;
+}
+
+lv_obj_t *drawer_root(void) { return dr.root; }
+void drawer_set_home_dy(int32_t dy) { if (dr.home_dy != dy) { dr.home_dy = dy; drawer_refresh(); } }
+void drawer_set(float t) { dr.t = t < -1 ? -1 : t > 1 ? 1 : t; drawer_refresh(); }
+
+static void set_ty(lv_obj_t *o, int32_t v) { if (lv_obj_get_style_translate_y(o, 0) != v) lv_obj_set_style_translate_y(o, v, 0); }
+static void set_opa(lv_obj_t *o, lv_opa_t v) { if (lv_obj_get_style_opa(o, 0) != v) lv_obj_set_style_opa(o, v, 0); }
+
+void drawer_refresh(void)
+{
+    if (!dr.root) return;
+    hill_t *h = dr.home;
+    const float d = fabsf(dr.t);
+    const bool away = d > 0.998f, at_home = d < 0.002f;
+    const bool curve = h && !lv_obj_has_flag(h->curve, LV_OBJ_FLAG_HIDDEN);
+    const bool home_dots = h && !lv_obj_has_flag(h->dots, LV_OBJ_FLAG_HIDDEN);
+    /* the whole drawer goes with Home when the day's sheet lifts it or a finger leans it */
+    set_ty(dr.root, at_home && dr.home_page ? lv_obj_get_style_translate_y(dr.home_page, 0) : 0);
+    if (h) {
+        ui_show(h->root, !away);
+        set_ty(h->root, (int32_t)lroundf(dr.home_dy * (1 - d) + (FOOT_Y - HILL_Y) * d));
+        lv_opa_t o = (lv_opa_t)lroundf(255 * (1 - d));
+        set_opa(h->col, o);
+        set_opa(h->round, o);
+        set_opa(h->spin, o);
+    }
+    /* the band: Home's own curve sinks into its place; with no curve on Home it comes up from below */
+    ui_show(dr.band, away || (!curve && !at_home));
+    set_ty(dr.band, away || curve ? 0 : (int32_t)lroundf((SCREEN_H - FOOT_Y) * (1 - d)));
+    ui_show(dr.dots, home_dots || !at_home);
+    set_opa(dr.dots, home_dots ? LV_OPA_COVER : (lv_opa_t)lroundf(255 * d));
+    static int shown = -1;
+    int page = dr.t < -0.5f ? 0 : dr.t > 0.5f ? 2 : 1;
+    if (page != shown) { shown = page; page_dots_set(dr.dots, page); }
 }
 
 static lv_obj_t *tap_target(lv_obj_t *o, hill_cb_t cb, hill_tap_t tap)
@@ -635,6 +692,7 @@ static lv_obj_t *tap_target(lv_obj_t *o, hill_cb_t cb, hill_tap_t tap)
 void hill_create(lv_obj_t *parent, hill_t *h, hill_cb_t cb)
 {
     memset(h, 0, sizeof(*h));
+    if (parent == dr.root) dr.home = h;   /* Home's hill, made in the drawer (see the drawer) */
     /* a clear 466 x 98 strip at y 368; only Next and Switch draw the curve (Figma Hill variants) */
     h->root = ui_box(parent);
     lv_obj_set_pos(h->root, 0, HILL_Y);
@@ -712,6 +770,11 @@ void hill_create(lv_obj_t *parent, hill_t *h, hill_cb_t cb)
     /* the page dots sit at y 80 of the hill (448 on the screen), whatever is above them */
     h->dots = dots_build(h->root);
     lv_obj_set_pos(h->dots, CENTER - 21, 80);
+    if (dr.home == h) {
+        /* the drawer shows the dots (one set for all three pages); these only say whether Home wants them */
+        lv_obj_set_style_opa(h->dots, LV_OPA_TRANSP, 0);
+        lv_obj_move_foreground(dr.dots);
+    }
     h->page = -1;
     hill_set_empty(h);
     hill_set_dots(h, -1);
@@ -745,6 +808,7 @@ static void hill_kind(hill_t *h, hill_kind_t kind)
     }
     if (kind == HILL_NEXT) lv_obj_add_flag(h->root, LV_OBJ_FLAG_CLICKABLE);
     else lv_obj_remove_flag(h->root, LV_OBJ_FLAG_CLICKABLE);
+    if (dr.home == h) drawer_refresh();
 }
 
 void hill_set_next(hill_t *h, const char *icon, const char *title, const char *time)
@@ -808,6 +872,7 @@ void hill_set_dots(hill_t *h, int page)
     ui_show(h->dots, page >= 0);
     if (page >= 0 && page != h->page) page_dots_set(h->dots, page);
     h->page = page;
+    if (dr.home == h) drawer_refresh();
 }
 
 /* ================================================================ the graphic's frame */
@@ -849,8 +914,8 @@ static void free_user_grad(lv_event_t *e) { lv_free(lv_event_get_user_data(e)); 
 lv_obj_t *list_fade_create(lv_obj_t *parent, int32_t y)
 {
     lv_obj_t *o = ui_box(parent);
-    lv_obj_set_size(o, 370, 99);
-    lv_obj_set_pos(o, 48, y);
+    lv_obj_set_size(o, SCREEN_W, 99);   /* the whole width: at 370 the widest rows showed past its ends (user, 2026-12-08) */
+    lv_obj_set_pos(o, 0, y);
     static lv_grad_dsc_t g;
     g.dir = LV_GRAD_DIR_VER;
     g.stops_count = 2;
@@ -864,8 +929,8 @@ lv_obj_t *list_fade_create(lv_obj_t *parent, int32_t y)
 lv_obj_t *top_fade_create(lv_obj_t *parent, int32_t black_to, int32_t clear_by)
 {
     lv_obj_t *o = ui_box(parent);
-    lv_obj_set_size(o, 400, clear_by);
-    lv_obj_set_pos(o, 33, 0);
+    lv_obj_set_size(o, SCREEN_W, clear_by);
+    lv_obj_set_pos(o, 0, 0);
     lv_grad_dsc_t *g = lv_malloc_zeroed(sizeof *g);
     g->dir = LV_GRAD_DIR_VER;
     g->stops_count = 2;
@@ -1090,9 +1155,10 @@ lv_obj_t *side_button_create(lv_obj_t *parent, bool left, const char *icon)
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(b, 54, 54);
     lv_obj_set_pos(b, left ? 24 : 388, 206);
-    ui_style_card(b, C_RAISED, LV_RADIUS_CIRCLE, 0, 0);
+    ui_style_card(b, 0x000000, LV_RADIUS_CIRCLE, 0, 0);   /* black, so they stand clear of the plum rooms (user, 2026-12-08) */
     lv_obj_set_style_bg_color(b, COL(C_CHIP), LV_STATE_PRESSED);
     lv_obj_set_ext_click_area(b, 8);
+    ui_squish(b);
     lv_obj_t *i = ui_icon(b, icon, 26, C_ACTION);
     lv_obj_center(i);
     lv_obj_set_user_data(b, (void *)(intptr_t)(left ? 1 : 0));
@@ -1433,6 +1499,7 @@ lv_obj_t *button_create(lv_obj_t *parent, button_kind_t kind, bool small, const 
     lv_obj_set_height(b, small ? 40 : 48);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_ext_click_area(b, 8);
+    ui_squish(b);
     int32_t pad = kind == BTN_TERTIARY ? 12 : small ? 18 : 24;
     lv_obj_set_style_pad_hor(b, pad, 0);
     lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
@@ -1997,6 +2064,36 @@ static void anim_simple(lv_obj_t *o, lv_anim_exec_xcb_t exec, int32_t v0, int32_
     lv_anim_start(&a);
 }
 
+/* ---- squish: a button gives under the finger and springs back when let go ---- */
+static void squish_exec(void *obj, int32_t v) { lv_obj_set_style_transform_scale(obj, v, 0); }
+
+static void on_squish(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target(e);
+    bool down = lv_event_get_code(e) == LV_EVENT_PRESSED;
+    int32_t from = lv_obj_get_style_transform_scale_x(o, 0);
+    if (from <= 0) from = 256;
+    lv_anim_delete(o, squish_exec);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_exec_cb(&a, squish_exec);
+    lv_anim_set_values(&a, from, down ? 236 : 256);
+    lv_anim_set_duration(&a, down ? 90 : 380);
+    lv_anim_set_path_cb(&a, down ? ui_path_out : ui_path_spring);
+    lv_anim_start(&a);
+}
+
+void ui_squish(lv_obj_t *o)
+{
+    if (!o) return;
+    lv_obj_set_style_transform_pivot_x(o, LV_PCT(50), 0);
+    lv_obj_set_style_transform_pivot_y(o, LV_PCT(50), 0);
+    lv_obj_add_event_cb(o, on_squish, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(o, on_squish, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(o, on_squish, LV_EVENT_PRESS_LOST, NULL);
+}
+
 void checkbox_tick(lv_obj_t *box)
 {
     if (!box || lv_obj_get_child_count(box) < 2) return;
@@ -2007,8 +2104,7 @@ void checkbox_tick(lv_obj_t *box)
     anim_simple(fill, scale_exec, 0, 256, 220, 0, ui_path_out);
     anim_simple(box, border_opa_exec, LV_OPA_COVER, LV_OPA_TRANSP, 160, 0, lv_anim_path_linear);
     anim_simple(tick, scale_exec, 0, 256, 260, 110, ui_path_settle);
-    int32_t d = lv_obj_get_width(box);
-    fx_ripple_from(box, d / 2, d / 2 + 26, C_DONE);
+    fx_tick_pop(box, lv_obj_get_width(box) / 2, C_DONE);
 }
 
 void checkbox_untick(lv_obj_t *box)

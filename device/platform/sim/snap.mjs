@@ -167,11 +167,11 @@ function runShot(shot) {
       ex.sim_pointer(Math.round(x0 + dir * dist), y + (s.drift ?? 0), 0); run(600);
     }
     if (s.drag) {
-      // { drag: [x0, y0, x1, y1], ms, hold }: a finger dragged in a straight line, sampled every 16 ms
+      // { drag: [x0, y0, x1, y1], ms, hold, keep }: a finger dragged in a straight line, sampled every 16 ms
       const [x0, y0, x1, y1] = s.drag, steps = Math.max(2, Math.round((s.ms ?? 300) / 16));
       for (let k = 0; k <= steps; k++) { ex.sim_pointer(Math.round(x0 + (x1 - x0) * k / steps), Math.round(y0 + (y1 - y0) * k / steps), 1); run(16); }
       if (s.hold) run(s.hold);
-      ex.sim_pointer(x1, y1, 0); run(s.after ?? 800);
+      if (!s.keep) { ex.sim_pointer(x1, y1, 0); run(s.after ?? 800); }   // keep: the finger stays down (a picture mid-swipe)
     }
     if (s.debug) withString(s.debug, (p) => ex.sim_debug(p));
     if (s.pair) { shot.unpaired = false; pendingDay = true; }

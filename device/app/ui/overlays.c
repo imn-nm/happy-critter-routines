@@ -117,7 +117,7 @@ static lv_obj_t *ov_party_graphic(lv_obj_t *o)
     lv_obj_set_pos(pet, 0, 0);
     pet_look_t look = pet_default_look(SCREEN_W);
     look.room_off = true;
-    look.bg = lv_color_hex(0x000000);
+    look.bg = COL(C_SCREEN);
     /* no room to line up with: the window's room offset left him ~9 px left of centre when he
      * faces the child (celebrate), so stand him in the middle of the screen instead */
     look.dx = -1;
@@ -249,6 +249,7 @@ static void backdrop_set(float k)
     if (kk == 0) backdrop_ty0 = 0;
     int32_t ty = (int32_t)lroundf(backdrop_ty0 * (1.0f - k) - BACKDROP_LIFT * k);
     lv_obj_set_style_translate_y(backdrop, ty, 0);
+    drawer_refresh();   /* the drawer goes up with Home */
     /* under a full sheet the scrim goes solid: LVGL starts drawing from it, so the day under it (the
      * room, the pet moving) isn't drawn again with every frame the sheet scrolls */
     bool covered = kk == 100, was = lv_obj_get_style_bg_opa(scrim, 0) == LV_OPA_COVER && !lv_obj_has_flag(scrim, LV_OBJ_FLAG_HIDDEN);
@@ -740,17 +741,37 @@ bool reminder_is_open(void) { return reminder != NULL; }
  * cheering, the chime and one burst of confetti, the reward's icon flies up into the header, the
  * header comes in (the clock, "Ice Cream Trip!", "You earned it!"), then "Press to go on" with the
  * cue at the button, which puts it away (so does a swipe, or 20 s). */
-#define AP_BURST 300
+/* One celebration for a reward approved and for stars from a grown-up (user, 2026-12-08: "should be
+ * same celebrations"): the light gathers on the picture in the middle, then at PARTY_BURST a breath of
+ * gold light, gold rays, a throw of confetti and sparkles, all behind the words; sparkles keep
+ * twinkling while it is open, and a little confetti drifts down later. Only the picture differs (the
+ * reward's icon, or a star) and where it flies to. */
+#define PARTY_BURST 700
+static void party_charge(lv_obj_t *o)
+{
+    fx_burst_cfg_t cfg = { .charge = true, .burst_at = PARTY_BURST };
+    fx_burst_create(o, CENTER, CENTER, &cfg);
+}
+static void party_burst(lv_obj_t *o, lv_obj_t *head)
+{
+    hal_play(HAL_SOUND_CHIME);
+    fx_glow_under(o, head);   /* behind the words */
+    fx_glow_bloom(o, CENTER, CENTER, 190, C_STAR, 0);
+    fx_glow_rays(o, CENTER, CENTER, 92, 190, 24, C_STAR, 40);
+    fx_glow_shoot(o, CENTER, CENTER, 30, 460, 0, 80);
+    fx_glow_sparkles(o, CENTER, CENTER, 195, 8, C_STAR, 2200);
+}
+static void party_halo(lv_obj_t *o, void *u) { (void)u; fx_glow_twinkle(o, CENTER, CENTER, 190, 7, C_STAR); }
+static void party_drizzle(lv_obj_t *o, void *u) { (void)u; fx_drizzle(o, 0, FX_BRAND, 7); }
+
+#define AP_BURST PARTY_BURST
 static struct { lv_obj_t *icon, *head, *note; } ap;
 
 static void ap_go(lv_obj_t *o, void *u) { (void)o; pet_set_paused(u, false); }
 static void ap_burst(lv_obj_t *o, void *u)
 {
     (void)u;
-    hal_play(HAL_SOUND_CHIME);
-    fx_glow_ring(o, CENTER, CENTER, 90, 230, 0, 700, 0);
-    fx_glow_shoot(o, CENTER, CENTER, 30, 420, 0, 0);
-    fx_glow_sparkles(o, CENTER, CENTER, 190, 6, C_BUTTER, 1600);
+    party_burst(o, ap.head);
     fx_fly(ap.icon, CENTER, CENTER, CENTER, 70, 294, 0, 420, 0, true);   /* up into the header, then gone */
 }
 static void ap_title(lv_obj_t *o, void *u) { (void)o; (void)u; lv_obj_set_style_opa(ap.head, LV_OPA_COVER, 0); fx_rise(ap.head, 10, 0); }
@@ -765,10 +786,11 @@ void approved_open(const day_reward_t *r, const char *child_name, const char *pe
     lv_obj_t *pet = ov_party_graphic(o);   /* the child's own character */
     pet_force_clip(pet, PET_CLIP_CELEBRATE);
     pet_set_paused(pet, true);
-    fx_iris(pet, 220, 0);
-    ap.icon = ui_icon(o, r->icon[0] ? r->icon : "gift", 48, C_ACTION);
+    fx_iris(pet, 160, AP_BURST);
+    party_charge(o);
+    ap.icon = ui_icon(o, r->icon[0] ? r->icon : "gift", 48, C_STAR);
     lv_obj_add_flag(ap.icon, LV_OBJ_FLAG_IGNORE_LAYOUT);
-    fx_fly(ap.icon, CENTER, CENTER, CENTER, CENTER, 60, 341, 260, 0, false);
+    fx_fly(ap.icon, CENTER, CENTER, CENTER, CENTER, 60, 341, 350, 30, false);
     ov_hill_empty(o);
     header_t *h = ov_header(o, true, title, HEADER_TEXT, PILL_CALM, NULL, "You earned it!");
     ap.head = h->root;
@@ -781,8 +803,10 @@ void approved_open(const day_reward_t *r, const char *child_name, const char *pe
     lv_obj_align(c.root, LV_ALIGN_TOP_MID, 0, 340);
     ap.note = c.root;
     lv_obj_set_style_opa(ap.note, LV_OPA_TRANSP, 0);
-    fx_at(o, 120, ap_go, pet);
+    fx_at(o, AP_BURST - 420, ap_go, pet);
     fx_at(o, AP_BURST, ap_burst, NULL);
+    fx_at(o, AP_BURST + 160, party_halo, NULL);
+    fx_at(o, 2400, party_drizzle, NULL);
     fx_at(o, AP_BURST + 320, ap_title, NULL);
     fx_at(o, AP_BURST + 900, ap_note, NULL);
     auto_close(&approved, 20000);   /* the button puts it away (as it does any overlay) */
@@ -853,21 +877,14 @@ void denied_open(const day_reward_t *r, const char *note, overlay_cb_t on_shop)
 /* ================================================================ stars from a grown-up */
 /* Figma "Rewards · You got a star!": the same choreography as the approved reward; the star flies
  * into the header's pill as the count ticks up; the grown-up's reason is a note. */
-#define SX_BURST 700
-static struct { char title[32], note[160]; lv_obj_t *icon, *pill, *pill_icon, *label, *pips; int from, to; bool note_due; } sx;
+#define SX_BURST PARTY_BURST
+static struct { char title[32], note[160]; lv_obj_t *icon, *head, *pill, *pill_icon, *label, *pips; int from, to; bool note_due; } sx;
 
 static void sx_go(lv_obj_t *o, void *u) { (void)o; pet_set_paused(u, false); }
 static void sx_burst(lv_obj_t *o, void *u)
 {
     (void)u;
-    hal_play(HAL_SOUND_CHIME);
-    fx_jolt(o, 6, 900, 0);
-    /* a star: butter lights, a ring of them, sparkles, and a slow drift down after */
-    fx_glow_ring(o, CENTER, CENTER, 90, 230, C_BUTTER, 700, 0);
-    fx_glow_ring(o, CENTER, CENTER, 90, 200, 0, 800, 160);
-    fx_glow_shoot(o, CENTER, CENTER, 40, 460, 0, 0);
-    fx_glow_sparkles(o, CENTER, CENTER, 195, 9, C_BUTTER, 2200);
-    fx_glow_rain(o, C_BUTTER, 1400, 700);
+    party_burst(o, sx.head);
     lv_area_t a, oa;
     lv_obj_t *to = sx.pips ? lv_obj_get_child(sx.pips, LV_CLAMP(1, sx.to, 5) - 1) : sx.pill_icon;   /* the younger child's: into its pip */
     lv_obj_get_coords(to, &a);
@@ -888,15 +905,7 @@ static void sx_land(lv_obj_t *o, void *u)
     fx_count(sx.label, sx.from, sx.to, "%d to spend", 900);
     fx_bounce(sx.pill, 10, 950);
 }
-static void sx_halo(lv_obj_t *o, void *u)
-{
-    (void)u;
-    static const uint32_t C[3] = { C_STAR, C_STAR, C_STAR };
-    static const lv_opa_t O[3] = { LV_OPA_COVER, 153, 89 };
-    fx_halo(o, C, O, 0, 0);
-}
 static void sx_note(lv_obj_t *o, void *u) { (void)u; sx.note_due = true; if (sx.note[0]) ov_note(o, "star-line", sx.note, 348); }
-static void sx_party(lv_obj_t *o, void *u) { (void)u; fx_drizzle(o, 0, FX_BRAND, 7); }
 
 void stars_open(int delta, int total, const char *note)
 {
@@ -911,13 +920,13 @@ void stars_open(int delta, int total, const char *note)
     pet_force_clip(pet, PET_CLIP_CELEBRATE);
     pet_set_paused(pet, true);
     fx_iris(pet, 160, SX_BURST);
-    fx_burst_cfg_t cfg = { .charge = true, .burst_at = SX_BURST, .flash_r = 290, .waves = 3, .rays = true };
-    fx_burst_create(o, CENTER, CENTER, &cfg);
+    party_charge(o);
     ov_hill_empty(o);
     char count[24];
     snprintf(count, sizeof count, "%d to spend", sx.from);
     header_t *h = ov_header(o, true, sx.title, ui_picture() ? HEADER_NONE : HEADER_PILL, PILL_STAR, "star-line", count);
     lv_obj_update_layout(h->root);
+    sx.head = h->root;
     sx.pill = h->pill.root;
     sx.pill_icon = h->pill.icon;
     sx.label = h->pill.text;
@@ -935,10 +944,10 @@ void stars_open(int delta, int total, const char *note)
     fx_fly(sx.icon, CENTER, CENTER, CENTER, CENTER, 60, 341, 350, 30, false);
     fx_at(o, SX_BURST - 420, sx_go, pet);
     fx_at(o, SX_BURST, sx_burst, NULL);
-    fx_at(o, SX_BURST + 160, sx_halo, NULL);
+    fx_at(o, SX_BURST + 160, party_halo, NULL);
     fx_at(o, SX_BURST + 420, sx_land, NULL);
     fx_at(o, 1730, sx_note, NULL);
-    fx_at(o, 2400, sx_party, NULL);
+    fx_at(o, 2400, party_drizzle, NULL);
     auto_close(&stars, 30000);
 }
 
