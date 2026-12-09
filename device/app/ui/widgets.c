@@ -1693,7 +1693,10 @@ lv_obj_t *list_row_create(lv_obj_t *slot, lrow_kind_t kind, bool picture, const 
     bool border = false;
     switch (kind) {
     case LROW_DONE: fg = sub = icf = C_TEXT_MUTED; break;
-    case LROW_NOW: sub = C_ACTION; border = true; break;
+    /* the task now: a solid lime row, dark words, like the step now on Home. It was a dark row with a
+     * thin lime line round it, easy to lose among the others (user, 2026-12-08: "current item should
+     * be clearly highlighted so the child knows where they are in their day") */
+    case LROW_NOW: bg = C_ACTION; fg = sub = icf = C_ON_COLOR; border = true; break;
     case LROW_NEXT: break;
     case LROW_FREE: fg = sub = icf = C_DONE; border = true; break;
     case LROW_CHORE: bg = C_SYSTEM; fg = sub = icf = C_ON_COLOR; break;
@@ -1742,7 +1745,7 @@ lv_obj_t *list_row_create(lv_obj_t *slot, lrow_kind_t kind, bool picture, const 
         lv_obj_t *box = checkbox_create(card, 52, checked);
         lv_obj_set_user_data(box, (void *)(intptr_t)LPART_END);
     } else if (end == LROW_END_NOW && !picture) {
-        lv_obj_t *now = ui_label(card, F_LABEL, C_ACTION, "Now");
+        lv_obj_t *now = ui_label(card, F_LABEL, C_ON_COLOR, "Now");
         lv_obj_set_user_data(now, (void *)(intptr_t)LPART_NOW);
     } else if (end == LROW_END_TICK) {
         /* a 32 mint disc with a navy tick */
@@ -1917,6 +1920,7 @@ void list_row_style(lv_obj_t *card, float d)
     }
     /* the row fades as one: 70 % (younger 60 %) a row away, then out */
     float edge = pic ? 0.4f : 0.3f;
+    if (kind == LROW_NOW) edge = 0;   /* the task now stays bright wherever it is in the list */
     ui_row_fade(card, (lv_opa_t)(255 * (1.0f - edge * kf) * fmaxf(0.0f, 1.0f - far / 0.6f)));
 }
 

@@ -69,6 +69,7 @@ static struct {
     bool standalone;            /* opened by a long tap on the pet, not from Playtime */
     int editor_page;            /* My pet: EP_HAT .. EP_NECK */
     lv_obj_t *editor;           /* My pet's choices, arrows, dots and note */
+    lv_obj_t *ed_row;           /* its row of choices, when it scrolls */
     play_character_cb_t on_character;
     header_t head;
     char left_text[32];
@@ -158,7 +159,7 @@ static void set_header(const char *icon, const char *title)
     if (pl.buddy) {   /* the page's name alone: the choices come right under it */
         header_set_sky(&pl.head, NULL);
         header_set_big(&pl.head, false);
-        header_set(&pl.head, young ? NULL : ui_clock(), head_title, HEADER_NONE, PILL_CALM, NULL, NULL);
+        header_set(&pl.head, NULL, head_title, HEADER_NONE, PILL_CALM, NULL, NULL);   /* no clock here, for either age (user, 2026-12-08: "remove time on buddy screen") */
         return;
     }
     /* the younger child's menu: nothing at the top (the kite there was hard to read; user,
@@ -308,6 +309,24 @@ static lv_obj_t *choice(lv_obj_t *row, bool on, bool nothing, lv_event_cb_t cb, 
     return b;
 }
 
+/* Where the row of choices may stop: on a whole choice, five across, none past either end. (LVGL's
+ * own snap lets the last choice run to the front, with nothing after it.) */
+static int32_t choices_stop(lv_obj_t *row, int32_t x)
+{
+    int32_t pitch = CHOICE_D + CHOICE_GAP;
+    int32_t max = lv_obj_get_scroll_x(row) + lv_obj_get_scroll_right(row);
+    x = (x + pitch / 2) / pitch * pitch;
+    if (x > max) x = max;
+    return x < 0 ? 0 : x;
+}
+
+static void choices_settle(lv_event_t *e)
+{
+    lv_obj_t *row = lv_event_get_target(e);
+    int32_t x = lv_obj_get_scroll_x(row), to = choices_stop(row, x);
+    if (to != x) lv_obj_scroll_to_x(row, to, LV_ANIM_ON);
+}
+
 static void on_page_arrow(lv_event_t *e)
 {
     int dir = (int)(intptr_t)lv_event_get_user_data(e);
@@ -325,8 +344,14 @@ static void editor_controls(void)
     snprintf(sig, sizeof sig, "ep%d|%d,%d|%d,%d,%d", pl.editor_page, ch, col, o[0], o[1], o[2]);
     if (!strcmp(sig, pl.sig) || !pl.editor) return;
     strcpy(pl.sig, sig);
-    lv_obj_clean(pl.editor);
+    /* the row of choices stays where the child left it when one is tapped: built again, it jumped to
+     * put the chosen one in view (user, 2026-12-08: "it should never skip or move") */
+    static int row_page = -1;
     int page = pl.editor_page;
+    int32_t keep_x = pl.ed_row && row_page == page ? lv_obj_get_scroll_x(pl.ed_row) : -1;
+    row_page = page;
+    pl.ed_row = NULL;
+    lv_obj_clean(pl.editor);
     /* the other two, behind him at either side: the one before at the left, the next at the right,
      * round from the last to the first; smaller, and with nothing on */
     for (int d = -1; d <= 1; d += 2) {
@@ -397,21 +422,36 @@ static void editor_controls(void)
             lv_obj_set_scroll_dir(row, LV_DIR_HOR);
             lv_obj_set_scrollbar_mode(row, LV_SCROLLBAR_MODE_OFF);
             lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
-            if (chosen) { lv_obj_update_layout(row); lv_obj_scroll_to_view(chosen, LV_ANIM_OFF); }
+            /* it stops on whole choices, five across, never half of one at an end (user, 2026-12-08:
+             * "make sure these are not cut off") */
+            lv_obj_add_event_cb(row, choices_settle, LV_EVENT_SCROLL_END, NULL);
+            lv_obj_update_layout(row);
+            if (keep_x >= 0) lv_obj_scroll_to_x(row, choices_stop(row, keep_x), LV_ANIM_OFF);
+            else if (chosen) lv_obj_scroll_to_view(chosen, LV_ANIM_OFF);   /* a page just opened */
+            pl.ed_row = row;
         }
     }
-    /* the arrows, either side of the title, so it reads as "which kind": round from the last to the first */
+    /* the arrows, either side of the title, so it reads as "which kind": round from the last to the
+     * first. Their middle is the title's own middle, wherever the header puts it (with the clock over
+     * it or without) */
+    set_header(NULL, EP_TITLE[page]);
+    int32_t arrow_y = ARROW_Y;
+    if (pl.head.title) {
+        lv_obj_update_layout(pl.head.root);
+        lv_area_t ta;
+        lv_obj_get_coords(pl.head.title, &ta);
+        arrow_y = (ta.y1 + ta.y2 + 1) / 2 - ARROW_D / 2 + 2;   /* + 2: the capitals sit a little under the middle of the line */
+    }
     for (int i = 0; i < 2; i++) {
         /* a chevron each way, drawn as they are (the play triangle turned round came out clipped and off
          * its middle; user, 2026-12-08) */
         lv_obj_t *nb = side_button_create(pl.editor, i == 0, i == 0 ? "chevron-left" : "chevron");
         lv_obj_set_size(nb, ARROW_D, ARROW_D);
-        lv_obj_set_pos(nb, i == 0 ? CENTER - ARROW_OUT - ARROW_D : CENTER + ARROW_OUT, ARROW_Y);
+        lv_obj_set_pos(nb, i == 0 ? CENTER - ARROW_OUT - ARROW_D : CENTER + ARROW_OUT, arrow_y);
         lv_obj_center(lv_obj_get_child(nb, 0));
         lv_obj_add_event_cb(nb, on_page_arrow, LV_EVENT_CLICKED, (void *)(intptr_t)(i == 0 ? -1 : 1));
     }
     /* no "Press when done" and no cue: the Home button puts it away, as it does everything (user, 2026-12-02) */
-    set_header(NULL, EP_TITLE[page]);
 }
 
 static void buddy_close(void)
@@ -419,7 +459,7 @@ static void buddy_close(void)
     if (!pl.buddy) return;
     pl.buddy = false;
     if (pl.buddy_pet) { lv_obj_delete(pl.buddy_pet); pl.buddy_pet = NULL; }
-    if (pl.editor) { lv_obj_delete(pl.editor); pl.editor = NULL; }
+    if (pl.editor) { lv_obj_delete(pl.editor); pl.editor = NULL; pl.ed_row = NULL; }
 }
 
 static void editor_page(int page)
@@ -737,7 +777,7 @@ static void see_you_later(void)
     pl.see_you = true;
     seeyou_at = lv_tick_get();
     lv_obj_clean(pl.root);
-    pl.canvas = pl.bottom = pl.menu = pl.menu_pet = pl.shade_top = pl.shade_low = pl.timer = pl.bar_fill = pl.editor = NULL;
+    pl.canvas = pl.bottom = pl.menu = pl.menu_pet = pl.shade_top = pl.shade_low = pl.timer = pl.bar_fill = pl.editor = pl.ed_row = NULL;
     pl.buddy_pet = NULL;
     pl.buddy = false;
     pl.head.root = NULL;
