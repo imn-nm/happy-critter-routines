@@ -284,6 +284,51 @@ export type Database = {
           },
         ]
       }
+      task_time_adds: {
+        Row: {
+          child_id: string
+          created_at: string
+          created_by: string | null
+          date: string
+          id: string
+          minutes: number
+          task_id: string
+        }
+        Insert: {
+          child_id: string
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          id?: string
+          minutes: number
+          task_id: string
+        }
+        Update: {
+          child_id?: string
+          created_at?: string
+          created_by?: string | null
+          date?: string
+          id?: string
+          minutes?: number
+          task_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_time_adds_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_time_adds_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       google_calendar_connections: {
         Row: {
           access_token: string | null

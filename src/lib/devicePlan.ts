@@ -10,17 +10,19 @@ import type { Task, TaskCompletion } from '@/hooks/useTasks';
 import type { Reward, RewardPurchase } from '@/hooks/useRewards';
 import type { ParentNote } from '@/hooks/useParentNotes';
 import type { Holiday } from '@/hooks/useHolidays';
-import type { FreeTimeGrant, TaskStart } from '@/utils/liveDay';
+import type { FreeTimeGrant, TaskStart, TimeAdd } from '@/utils/liveDay';
 import { childFromRow } from '@/lib/childRow';
 import { buildDayPlan, type DayPlan } from '@/lib/dayPlan';
 import { buildTodaysSchedule, todaysChores } from '@/utils/todaysSchedule';
 import { isRestDate } from '@/utils/restDays';
 import { getPSTDateString, toPSTDateString } from '@/utils/pstDate';
+import { planStreaks, STREAK_LOOKBACK_DAYS, type StreakRows } from '@/utils/streaks';
+import { taskIconKey } from '@/utils/taskIcon';
 
 export { missingSystemTaskRows, SYSTEM_TASK_NAMES } from '@/utils/systemTasks';
 export { resolvePetColour, resolvePetId } from '@/components/pets/petCatalog';
 export { normalizeOutfit } from '@/components/pets/pixel/accessories';
-export { getPSTDateString, toPSTDateString };
+export { getPSTDateString, toPSTDateString, STREAK_LOOKBACK_DAYS };
 
 /** What the server loads for one child, as the browser's hooks load it. */
 export interface DevicePlanRows {
@@ -40,6 +42,10 @@ export interface DevicePlanRows {
   notes: ParentNote[];
   /** free_time_grants from the last 36 hours (freeWindows keeps today's) */
   freeTime?: FreeTimeGrant[];
+  /** task_time_adds for today (Pacific) */
+  moreTime?: TimeAdd[];
+  /** the child's streaks, their marks, and the completions of the tasks they follow (STREAK_LOOKBACK_DAYS back) */
+  streaks?: StreakRows;
 }
 
 export function devicePlan(rows: DevicePlanRows): DayPlan {
@@ -64,6 +70,8 @@ export function devicePlan(rows: DevicePlanRows): DayPlan {
     starts: rows.sessions.filter(s => toPSTDateString(s.started_at) === today),
     notes: rows.notes,
     freeTime: rows.freeTime ?? [],
+    moreTime: rows.moreTime ?? [],
+    streaks: planStreaks(rows.streaks, rows.tasks, today, child, taskIconKey),
     holidays: rows.holidays,
   });
 }

@@ -22,10 +22,20 @@
  *   behind move later until a gap or a set-time thing takes up the slack
  *   (applyFreeTime). The handheld gets the moved times in its day plan.
  *
+ * - The morning starts when the child does (applyLateMorning): Wake Up waits
+ *   for "I'm up" (a task_sessions row on the Wake Up task). From that minute
+ *   Wake Up, breakfast and whatever else comes before School are laid out and
+ *   fitted in before it.
+ *
+ * - A grown-up adds minutes to a task (task_time_adds rows, applyMoreTime):
+ *   the task gets longer today, the movable tasks behind it move later, and
+ *   School, events and bedtime hold. The handheld gets the moved times.
+ *
  * The device (device/app/logic.c) carries the same rules on its own clock.
  */
 import type { TaskRow } from '@/utils/todaysSchedule';
 import { isSystemTaskName } from '@/utils/systemTasks';
+import { isBedtimeRoutine } from '@/utils/dayTies';
 import { clampScheduleOverlaps } from '@/utils/scheduleOverlap';
 import { toPSTDateString } from '@/utils/pstDate';
 
@@ -84,6 +94,87 @@ export const isFixedRow = (t: { type?: string; is_event?: boolean | null; name: 
 const timed = (t: { scheduled_time?: string | null; duration?: number | null; type?: string }) =>
   !!t.scheduled_time && t.scheduled_time.toString().trim() !== '' && (t.duration ?? 0) > 0 && t.type !== 'floating';
 
+/** What the morning never moves, and has to be over by: School, an event, lunch, dinner, the bedtime routine, bedtime. */
+const holdsMorning = (t: { is_event?: boolean | null; name: string }) =>
+  !!t.is_event || isBedtimeRoutine(t.name) || (isSystemTaskName(t.name) && t.name !== 'Breakfast' && t.name !== 'Wake Up');
+
+/** The morning: the Wake Up row, the rows behind it up to the first thing that holds its time, and when that starts. */
+export function morningOf<T extends TaskRow>(schedule: T[]): { wake: T; rows: T[]; until: number } | null {
+  const rows = schedule.filter(timed).sort((a, b) => toMin(a.scheduled_time) - toMin(b.scheduled_time));
+  const w = rows.findIndex(r => r.name === 'Wake Up');
+  if (w < 0) return null;
+  const hold = rows.findIndex((r, i) => i > w && holdsMorning(r));
+  return { wake: rows[w], rows: rows.slice(w, hold < 0 ? rows.length : hold), until: hold < 0 ? 24 * 60 : toMin(rows[hold].scheduled_time) };
+}
+
+const MORNING_LEAST = 5;
+
+/**
+ * The morning starts when the child does (device/app/logic.c logic_morning).
+ * `up` is the minute they got up, or the minute now while the day still waits
+ * for them. Wake Up starts then; each row behind it starts no sooner than the
+ * one in front ends, so free time goes first; and when that no longer fits
+ * before School (or whatever else holds its time), every row gets shorter by
+ * the same share, none under 5 minutes while that fits. Up on time, or too
+ * late for any of it: the plan's own times. Once Wake Up is done (`wakeDone`,
+ * the minute), what is left of the morning runs from then.
+ */
+export function applyLateMorning<T extends TaskRow>(schedule: T[], gotUp: number | null | undefined, wakeDone?: number | null): T[] {
+  const m = gotUp == null ? null : morningOf(schedule);
+  if (!m || gotUp == null || gotUp <= toMin(m.wake.scheduled_time) || gotUp >= m.until) return schedule;
+  const up = m.wake.isCompleted && wakeDone != null ? Math.max(gotUp, wakeDone) : gotUp;
+  // (a done Wake Up runs until then, so the wait before it doesn't read as free time)
+  const wakeStart = toMin(m.wake.scheduled_time);
+  const stretch = m.wake.isCompleted && up > wakeStart + (m.wake.duration ?? 0) ? Math.min(up, m.until) - wakeStart : null;
+  if (stretch != null) schedule = schedule.map(r => r.id === m.wake.id ? { ...r, duration: stretch } : r);
+  if (up >= m.until) return schedule;
+  const todo = m.rows.filter(r => !r.isCompleted);
+  if (!todo.length) return schedule;
+  let len = todo.map(r => r.duration ?? 0);
+  const total = len.reduce((a, b) => a + b, 0);
+  const packedEnd = todo.reduce((cursor, r, k) => Math.max(cursor, toMin(r.scheduled_time)) + len[k], up);
+  if (packedEnd > m.until) {
+    const room = m.until - up;
+    if (room < todo.length) return schedule;
+    let least = MORNING_LEAST;
+    if (len.reduce((a, d) => a + Math.min(d, least), 0) > room) least = 1;
+    const give = len.map(d => Math.max(Math.min(d, least), Math.floor(d * room / total)));
+    let sum = give.reduce((a, b) => a + b, 0);
+    while (sum > room) for (let k = give.length - 1; k >= 0 && sum > room; k--) if (give[k] > Math.min(len[k], least)) { give[k]--; sum--; }
+    while (sum < room) {
+      const before = sum;
+      for (let k = 0; k < give.length && sum < room; k++) if (give[k] < len[k]) { give[k]++; sum++; }
+      if (sum === before) break;
+    }
+    len = give;
+  }
+  const moved = new Map<string, { start: number; duration: number }>();
+  let cursor = up;
+  todo.forEach((r, k) => {
+    const start = Math.max(cursor, toMin(r.scheduled_time));
+    moved.set(r.id, { start, duration: len[k] });
+    cursor = start + len[k];
+  });
+  return schedule.map(r => {
+    const to = moved.get(r.id);
+    return to ? { ...r, scheduled_time: hhmm(to.start), duration: to.duration } : r;
+  });
+}
+
+/**
+ * The minute the morning runs from: when the child got up (the first
+ * task_sessions row on Wake Up), or now while the day still waits for them
+ * (`waiting`), or null when there is nothing to move.
+ */
+export function morningUp(schedule: TaskRow[], starts: Map<string, StartMark>, nowMin: number): { up: number | null; waiting: boolean } {
+  const m = morningOf(schedule);
+  if (!m) return { up: null, waiting: false };
+  const mark = starts.get(m.wake.id);
+  if (mark) return { up: mark.minute, waiting: false };
+  const waiting = !m.wake.isCompleted && nowMin > toMin(m.wake.scheduled_time) && nowMin < m.until;
+  return { up: waiting ? nowMin : null, waiting };
+}
+
 /** The earliest start today per task. */
 export function startsByTask(starts: TaskStart[]): Map<string, StartMark> {
   const out = new Map<string, StartMark>();
@@ -104,12 +195,14 @@ export const canPullForward = (t: TaskRow, starts: Map<string, StartMark>) =>
  */
 export function applyNextNow<T extends TaskRow>(schedule: T[], starts: Map<string, StartMark>): T[] {
   const rows = schedule.map(r => ({ ...r }));
+  // In the morning breakfast and set-time tasks can be pulled too: Done on Wake Up starts breakfast.
+  const morning = new Set((morningOf(rows)?.rows ?? []).slice(1).map(r => r.id));
   const pulls = [...starts.entries()].filter(([, s]) => s.kind === 'next_now').sort((a, b) => a[1].minute - b[1].minute);
   for (const [taskId, s] of pulls) {
     const idx = rows.findIndex(r => r.id === taskId);
     if (idx < 0) continue;
     const row = rows[idx];
-    if (!timed(row) || isFixedRow(row)) continue;
+    if (!timed(row) || row.is_event || (isFixedRow(row) && !morning.has(row.id))) continue;
     const from = toMin(row.scheduled_time);
     if (s.minute >= from) continue;
     let delta = from - s.minute;
@@ -118,7 +211,7 @@ export function applyNextNow<T extends TaskRow>(schedule: T[], starts: Map<strin
     for (let j = idx + 1; j < rows.length; j++) {
       const r = rows[j];
       if (!timed(r)) continue;
-      if (isFixedRow(r)) break;
+      if (isFixedRow(r) && !morning.has(r.id)) break;
       if (r.isCompleted) continue;
       // A task the child already started stays where it is; the chain ends there.
       if (starts.has(r.id)) break;
@@ -166,10 +259,29 @@ const staysPut = (t: { is_event?: boolean | null; name: string }) => !!t.is_even
 export function applyFreeTime<T extends TaskRow>(schedule: T[], windows: FreeWindow[]): T[] {
   if (!windows.length) return schedule;
   const rows = schedule.map(r => ({ ...r }));
+  for (const w of windows) makeRoom(rows, w);
+  return sortedAndClamped(rows);
+}
+
+const sortedAndClamped = <T extends TaskRow>(rows: T[]) => {
+  const sorted = rows.sort((a, b) => {
+    const ta = timed(a) ? toMin(a.scheduled_time) : Number.POSITIVE_INFINITY;
+    const tb = timed(b) ? toMin(b.scheduled_time) : Number.POSITIVE_INFINITY;
+    return ta - tb || (a.sort_order ?? 0) - (b.sort_order ?? 0);
+  });
+  return clampScheduleOverlaps(sorted) as T[];
+};
+
+const bedtimeOf = (rows: TaskRow[]) => {
+  const row = rows.find(r => r.name === 'Bedtime' && timed(r));
+  return row ? toMin(row.scheduled_time) : 24 * 60;
+};
+
+/** Keeps a window of the day clear (the rows are moved in place); `owner` is the task the window belongs to, if any. */
+function makeRoom<T extends TaskRow>(rows: T[], w: { start: number; end: number }, owner?: string) {
   const byStart = () => rows.filter(r => timed(r)).sort((a, b) => toMin(a.scheduled_time) - toMin(b.scheduled_time));
-  const bedtimeRow = rows.find(r => r.name === 'Bedtime' && timed(r));
-  const bedtime = bedtimeRow ? toMin(bedtimeRow.scheduled_time) : 24 * 60;
-  for (const w of windows) {
+  const bedtime = bedtimeOf(rows);
+  {
     // what keeps its place: set-time things after the window, and what never moves
     const holds = byStart().filter(r => (isFixedRow(r) && toMin(r.scheduled_time) >= w.end) || staysPut(r))
       .map(r => ({ start: toMin(r.scheduled_time), end: toMin(r.scheduled_time) + (r.duration ?? 0) }));
@@ -188,7 +300,7 @@ export function applyFreeTime<T extends TaskRow>(schedule: T[], windows: FreeWin
       prevEnd = start + dur;
     };
     for (const r of byStart()) {
-      if (r.isCompleted || staysPut(r)) continue;
+      if (r.isCompleted || staysPut(r) || r.id === owner) continue;
       const start = toMin(r.scheduled_time), end = start + (r.duration ?? 0);
       if (end <= w.start) continue;   // over before the free time began
       if (start < w.start) {          // on when it began: it pauses, and the rest runs after
@@ -202,12 +314,41 @@ export function applyFreeTime<T extends TaskRow>(schedule: T[], windows: FreeWin
       place(r);
     }
   }
-  const sorted = rows.sort((a, b) => {
-    const ta = timed(a) ? toMin(a.scheduled_time) : Number.POSITIVE_INFINITY;
-    const tb = timed(b) ? toMin(b.scheduled_time) : Number.POSITIVE_INFINITY;
-    return ta - tb || (a.sort_order ?? 0) - (b.sort_order ?? 0);
-  });
-  return clampScheduleOverlaps(sorted) as T[];
+}
+
+/** Minutes a grown-up added to a task for one day (task_time_adds). */
+export interface TimeAdd { id: string; task_id: string; minutes: number; date: string }
+
+/** Today's added minutes per task. */
+export const moreTimeByTask = (adds: TimeAdd[], today: string) => {
+  const out = new Map<string, number>();
+  adds.filter(a => a.date === today && a.minutes > 0).forEach(a => out.set(a.task_id, (out.get(a.task_id) ?? 0) + a.minutes));
+  return out;
+};
+
+/**
+ * "More time" from a grown-up: the task runs that much longer today, and the
+ * minutes after its usual end are kept clear the way given free time is.
+ * What would have started in them moves to after (a meal or set-time task
+ * too), the movable tasks behind move later only as far as they must, and
+ * events, School and bedtime hold: a task that reaches one of those ends
+ * there. Nothing runs past bedtime, and a task already done is left alone.
+ */
+export function applyMoreTime<T extends TaskRow>(schedule: T[], adds: Map<string, number>): T[] {
+  if (!adds.size) return schedule;
+  const rows = schedule.map(r => ({ ...r }));
+  const bedtime = bedtimeOf(rows);
+  const targets = rows.filter(r => timed(r) && adds.has(r.id) && !r.isCompleted && !staysPut(r))
+    .sort((a, b) => toMin(a.scheduled_time) - toMin(b.scheduled_time));
+  if (!targets.length) return schedule;
+  for (const t of targets) {
+    const start = toMin(t.scheduled_time), oldEnd = start + (t.duration ?? 0);
+    const end = Math.min(Math.max(bedtime, oldEnd), oldEnd + (adds.get(t.id) ?? 0));
+    if (end <= oldEnd) continue;
+    t.duration = end - start;
+    makeRoom(rows, { start: oldEnd, end }, t.id);
+  }
+  return sortedAndClamped(rows);
 }
 
 /**

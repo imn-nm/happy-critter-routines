@@ -102,6 +102,8 @@ bool day_parse(const char *json, size_t len, day_plan_t *out)
         copy(k->say, sizeof k->say, t, "say");
         k->start = (int16_t)start;
         k->end = (int16_t)end;
+        k->plan_start = k->start;
+        k->plan_end = k->end;
         k->event = flag(t, "event");
         /* an event's own start; School's too when it has get-ready time (its block starts earlier) */
         k->event_start = (int16_t)hhmm(t, "event_start");

@@ -970,7 +970,8 @@ bool stars_set_note(const char *note)
 }
 
 /* ================================================================ streak stars */
-/* (No streaks on the child's screens since 2026-10-08; kept so an old plan still shows something.) */
+/* A streak a grown-up set up (2026-12-09): a cheer when it grows, a bigger one at its goal. The stars
+ * for it come from the grown-up afterwards (the plan's prize is 0), so this never promises any. */
 static overlay_cb_t shop_cb;
 static void on_shop_hill(hill_tap_t tap)
 {
@@ -985,11 +986,16 @@ void streak_open(const day_streak_t *s, bool big, const char *shop_line, overlay
     lv_obj_t *o = open_overlay(&streak, true);
     lv_obj_t *pet = ov_party_graphic(o);
     pet_force_clip(pet, PET_CLIP_CELEBRATE);
-    char t[48], sub[32];
-    if (big) snprintf(t, sizeof t, picture ? "Yay!" : "%d nights in a row!", s->goal);
-    else snprintf(t, sizeof t, picture ? "Yay!" : "Yay, another star!");
-    snprintf(sub, sizeof sub, big ? "%d stars" : "%d of %d nights", big ? s->prize : s->count, s->goal);
-    if (big && shop_line && shop_line[0]) ov_hill_button(o, "gift", shop_line, on_shop_hill);
+    char t[48], sub[48];
+    const char *unit = s->night ? "nights" : "days";
+    if (picture) snprintf(t, sizeof t, "Yay!");
+    else if (big) snprintf(t, sizeof t, "%d %s in a row!", s->goal, unit);
+    else if (s->count == 1) snprintf(t, sizeof t, "Nice start!");
+    else snprintf(t, sizeof t, "%d in a row!", s->count);
+    if (big && s->prize > 0) snprintf(sub, sizeof sub, "%d stars", s->prize);
+    else if (big) snprintf(sub, sizeof sub, "%s", s->title);
+    else snprintf(sub, sizeof sub, "%d of %d %s", s->count, s->goal, unit);
+    if (big && s->prize > 0 && shop_line && shop_line[0]) ov_hill_button(o, "gift", shop_line, on_shop_hill);
     else ov_hill_empty(o);
     ov_header(o, true, t, HEADER_PILL, PILL_STAR, "star-fill", sub);
     auto_close(&streak, big ? 9000 : 6000);

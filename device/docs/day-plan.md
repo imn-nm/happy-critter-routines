@@ -76,7 +76,7 @@ Examples: `platform/sim/web/demo/*.json`.
       "state": null,                 // null | "waiting" (pending) | "approved" (today) | "denied" (today)
       "note": "Maybe at the weekend!" }   // denied: the grown-up's short reason, shown on "Not this time"
   ],
-  "streaks": [                       // optional; not in the database yet (the Figma's night streaks)
+  "streaks": [                       // optional: streaks a grown-up set up (streaks, streak_marks; utils/streaks); prize is 0, the stars come from the grown-up
     { "id": "bedtime", "title": "Bedtime", "icon": "bed", "goal": 5, "count": 3, "prize": 5, "night": true }
   ],
   "wheel": ["Draw", "Lego", "Read", "Outside", "Puzzle", "Dance"]   // spinning_wheel_options (2+), else the starters
@@ -96,6 +96,7 @@ Examples: `platform/sim/web/demo/*.json`.
 | `volume` | `value`: the sound slider, 0..100 (also once after the 2026-12 update, to say where it stands) | the server saves `device_volume`; the browser's Circle ignores it |
 | `character` | `pet_type`, `pet_color` ("" for the original) | `updateChild({ petType, pet_color })`: My buddy in Playtime |
 | `task_start` | `task_id`, `date`, `at` | `useTaskSessions.startSession(id, "start")`: the button on a task that waits for it |
+| `im_up` | `task_id` (the Wake Up row), `date`, `at` | the button on the morning alarm, or the first thing done on Wake Up: the morning runs from this minute (a start on the Wake Up row, once a day) |
 | `next_now` | `task_id`, `date`, `at` | `useTaskSessions.startSession(id, "next_now")`: finished early, the next task starts now |
 
 ## What the child does with the day (src/utils/liveDay.ts, app/logic.c)

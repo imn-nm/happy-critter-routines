@@ -3558,6 +3558,61 @@ var minuteOfDay = (iso) => {
 };
 var isFixedRow = (t) => t.type === "scheduled" || !!t.is_event || isSystemTaskName(t.name);
 var timed = (t) => !!t.scheduled_time && t.scheduled_time.toString().trim() !== "" && (t.duration ?? 0) > 0 && t.type !== "floating";
+var holdsMorning = (t) => !!t.is_event || isBedtimeRoutine(t.name) || isSystemTaskName(t.name) && t.name !== "Breakfast" && t.name !== "Wake Up";
+function morningOf(schedule) {
+  const rows = schedule.filter(timed).sort((a, b) => toMin(a.scheduled_time) - toMin(b.scheduled_time));
+  const w = rows.findIndex((r) => r.name === "Wake Up");
+  if (w < 0) return null;
+  const hold = rows.findIndex((r, i) => i > w && holdsMorning(r));
+  return { wake: rows[w], rows: rows.slice(w, hold < 0 ? rows.length : hold), until: hold < 0 ? 24 * 60 : toMin(rows[hold].scheduled_time) };
+}
+var MORNING_LEAST = 5;
+function applyLateMorning(schedule, gotUp, wakeDone) {
+  const m = gotUp == null ? null : morningOf(schedule);
+  if (!m || gotUp == null || gotUp <= toMin(m.wake.scheduled_time) || gotUp >= m.until) return schedule;
+  const up = m.wake.isCompleted && wakeDone != null ? Math.max(gotUp, wakeDone) : gotUp;
+  const wakeStart = toMin(m.wake.scheduled_time);
+  const stretch = m.wake.isCompleted && up > wakeStart + (m.wake.duration ?? 0) ? Math.min(up, m.until) - wakeStart : null;
+  if (stretch != null) schedule = schedule.map((r) => r.id === m.wake.id ? { ...r, duration: stretch } : r);
+  if (up >= m.until) return schedule;
+  const todo = m.rows.filter((r) => !r.isCompleted);
+  if (!todo.length) return schedule;
+  let len = todo.map((r) => r.duration ?? 0);
+  const total = len.reduce((a, b) => a + b, 0);
+  const packedEnd = todo.reduce((cursor2, r, k) => Math.max(cursor2, toMin(r.scheduled_time)) + len[k], up);
+  if (packedEnd > m.until) {
+    const room = m.until - up;
+    if (room < todo.length) return schedule;
+    let least = MORNING_LEAST;
+    if (len.reduce((a, d) => a + Math.min(d, least), 0) > room) least = 1;
+    const give = len.map((d) => Math.max(Math.min(d, least), Math.floor(d * room / total)));
+    let sum = give.reduce((a, b) => a + b, 0);
+    while (sum > room) for (let k = give.length - 1; k >= 0 && sum > room; k--) if (give[k] > Math.min(len[k], least)) {
+      give[k]--;
+      sum--;
+    }
+    while (sum < room) {
+      const before = sum;
+      for (let k = 0; k < give.length && sum < room; k++) if (give[k] < len[k]) {
+        give[k]++;
+        sum++;
+      }
+      if (sum === before) break;
+    }
+    len = give;
+  }
+  const moved = /* @__PURE__ */ new Map();
+  let cursor = up;
+  todo.forEach((r, k) => {
+    const start = Math.max(cursor, toMin(r.scheduled_time));
+    moved.set(r.id, { start, duration: len[k] });
+    cursor = start + len[k];
+  });
+  return schedule.map((r) => {
+    const to = moved.get(r.id);
+    return to ? { ...r, scheduled_time: hhmm(to.start), duration: to.duration } : r;
+  });
+}
 function startsByTask(starts) {
   const out = /* @__PURE__ */ new Map();
   [...starts].sort((a, b) => a.started_at.localeCompare(b.started_at)).forEach((s) => {
@@ -3567,12 +3622,13 @@ function startsByTask(starts) {
 }
 function applyNextNow(schedule, starts) {
   const rows = schedule.map((r) => ({ ...r }));
+  const morning = new Set((morningOf(rows)?.rows ?? []).slice(1).map((r) => r.id));
   const pulls = [...starts.entries()].filter(([, s]) => s.kind === "next_now").sort((a, b) => a[1].minute - b[1].minute);
   for (const [taskId, s] of pulls) {
     const idx = rows.findIndex((r) => r.id === taskId);
     if (idx < 0) continue;
     const row2 = rows[idx];
-    if (!timed(row2) || isFixedRow(row2)) continue;
+    if (!timed(row2) || row2.is_event || isFixedRow(row2) && !morning.has(row2.id)) continue;
     const from = toMin(row2.scheduled_time);
     if (s.minute >= from) continue;
     let delta = from - s.minute;
@@ -3581,7 +3637,7 @@ function applyNextNow(schedule, starts) {
     for (let j = idx + 1; j < rows.length; j++) {
       const r = rows[j];
       if (!timed(r)) continue;
-      if (isFixedRow(r)) break;
+      if (isFixedRow(r) && !morning.has(r.id)) break;
       if (r.isCompleted) continue;
       if (starts.has(r.id)) break;
       const start = toMin(r.scheduled_time);
@@ -3607,10 +3663,25 @@ var staysPut = (t) => !!t.is_event || t.name === "School" || t.name === "Bedtime
 function applyFreeTime(schedule, windows) {
   if (!windows.length) return schedule;
   const rows = schedule.map((r) => ({ ...r }));
+  for (const w of windows) makeRoom(rows, w);
+  return sortedAndClamped(rows);
+}
+var sortedAndClamped = (rows) => {
+  const sorted = rows.sort((a, b) => {
+    const ta = timed(a) ? toMin(a.scheduled_time) : Number.POSITIVE_INFINITY;
+    const tb = timed(b) ? toMin(b.scheduled_time) : Number.POSITIVE_INFINITY;
+    return ta - tb || (a.sort_order ?? 0) - (b.sort_order ?? 0);
+  });
+  return clampScheduleOverlaps(sorted);
+};
+var bedtimeOf = (rows) => {
+  const row2 = rows.find((r) => r.name === "Bedtime" && timed(r));
+  return row2 ? toMin(row2.scheduled_time) : 24 * 60;
+};
+function makeRoom(rows, w, owner) {
   const byStart = () => rows.filter((r) => timed(r)).sort((a, b) => toMin(a.scheduled_time) - toMin(b.scheduled_time));
-  const bedtimeRow = rows.find((r) => r.name === "Bedtime" && timed(r));
-  const bedtime = bedtimeRow ? toMin(bedtimeRow.scheduled_time) : 24 * 60;
-  for (const w of windows) {
+  const bedtime = bedtimeOf(rows);
+  {
     const holds = byStart().filter((r) => isFixedRow(r) && toMin(r.scheduled_time) >= w.end || staysPut(r)).map((r) => ({ start: toMin(r.scheduled_time), end: toMin(r.scheduled_time) + (r.duration ?? 0) }));
     let prevEnd = w.end;
     const place = (r) => {
@@ -3630,7 +3701,7 @@ function applyFreeTime(schedule, windows) {
       prevEnd = start + dur;
     };
     for (const r of byStart()) {
-      if (r.isCompleted || staysPut(r)) continue;
+      if (r.isCompleted || staysPut(r) || r.id === owner) continue;
       const start = toMin(r.scheduled_time), end = start + (r.duration ?? 0);
       if (end <= w.start) continue;
       if (start < w.start) {
@@ -3647,12 +3718,26 @@ function applyFreeTime(schedule, windows) {
       place(r);
     }
   }
-  const sorted = rows.sort((a, b) => {
-    const ta = timed(a) ? toMin(a.scheduled_time) : Number.POSITIVE_INFINITY;
-    const tb = timed(b) ? toMin(b.scheduled_time) : Number.POSITIVE_INFINITY;
-    return ta - tb || (a.sort_order ?? 0) - (b.sort_order ?? 0);
-  });
-  return clampScheduleOverlaps(sorted);
+}
+var moreTimeByTask = (adds, today) => {
+  const out = /* @__PURE__ */ new Map();
+  adds.filter((a) => a.date === today && a.minutes > 0).forEach((a) => out.set(a.task_id, (out.get(a.task_id) ?? 0) + a.minutes));
+  return out;
+};
+function applyMoreTime(schedule, adds) {
+  if (!adds.size) return schedule;
+  const rows = schedule.map((r) => ({ ...r }));
+  const bedtime = bedtimeOf(rows);
+  const targets = rows.filter((r) => timed(r) && adds.has(r.id) && !r.isCompleted && !staysPut(r)).sort((a, b) => toMin(a.scheduled_time) - toMin(b.scheduled_time));
+  if (!targets.length) return schedule;
+  for (const t of targets) {
+    const start = toMin(t.scheduled_time), oldEnd = start + (t.duration ?? 0);
+    const end = Math.min(Math.max(bedtime, oldEnd), oldEnd + (adds.get(t.id) ?? 0));
+    if (end <= oldEnd) continue;
+    t.duration = end - start;
+    makeRoom(rows, { start: oldEnd, end }, t.id);
+  }
+  return sortedAndClamped(rows);
 }
 
 // src/lib/dayPlan.ts
@@ -3689,11 +3774,12 @@ var clipNote = (text) => {
   const cut = out.lastIndexOf(" ");
   return `${(cut > out.length * 0.6 ? out.slice(0, cut) : out).replace(/[\s.,;:!?]+$/, "")}\u2026`;
 };
-function buildDayPlan({ child, schedule: planned, chores, completions, rewards, purchases, restDay, starts = [], notes = [], freeTime = [], holidays = [] }) {
+function buildDayPlan({ child, schedule: planned, chores, completions, rewards, purchases, restDay, starts = [], notes = [], freeTime = [], moreTime = [], streaks = [], holidays = [] }) {
   const today = getPSTDateString();
   const marks = startsByTask(starts);
   const windows = freeWindows(freeTime, today);
-  const schedule = applyFreeTime(applyNextNow(planned, marks), windows);
+  const wakeId = morningOf(planned)?.wake.id;
+  const up = wakeId ? marks.get(wakeId)?.minute : void 0;
   const doneAt = (taskId) => {
     const c = completions.find((x) => x.task_id === taskId && (x.date === today || toPSTDateString(x.completed_at) === today));
     if (!c) return void 0;
@@ -3701,6 +3787,8 @@ function buildDayPlan({ child, schedule: planned, chores, completions, rewards, 
     const pst = new Date(d.toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
     return hhmm2(pst.getHours() * 60 + pst.getMinutes());
   };
+  const wakeDone = wakeId ? doneAt(wakeId) : void 0;
+  const schedule = applyFreeTime(applyMoreTime(applyNextNow(applyLateMorning(planned, up, wakeDone ? toMin2(wakeDone) : null), marks), moreTimeByTask(moreTime, today)), windows);
   const timed2 = schedule.filter((t) => t.type !== "floating" && t.scheduled_time && t.scheduled_time.toString().trim() !== "");
   const wakeRow = timed2.find((t) => t.name === "Wake Up");
   const wake = (wakeRow?.scheduled_time || child.wake_time || "07:00").slice(0, 5);
@@ -3794,6 +3882,7 @@ function buildDayPlan({ child, schedule: planned, chores, completions, rewards, 
         ...note ? { note: clipNote(note.body), note_id: note.id } : {}
       };
     }),
+    ...streaks.length ? { streaks: streaks.slice(0, 4) } : {},
     wheel: wheelOptionsFor(child.spinning_wheel_options)
   };
 }
@@ -4106,6 +4195,70 @@ function todaysChores(tasksWithCompletion) {
   });
 }
 
+// src/utils/streaks.ts
+var STREAK_LOOKBACK_DAYS = 120;
+var DAY_NAMES3 = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+var asUTC = (date) => {
+  const [y, m, d] = date.split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+};
+var dateOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+var addDays2 = (date, n) => dateOf(asUTC(date) + n * 864e5);
+var dayName = (date) => DAY_NAMES3[new Date(asUTC(date)).getUTCDay()];
+var plannedOn = (task, date) => {
+  if (task.is_active === false) return false;
+  if (task.is_recurring && task.recurring_days) {
+    return task.recurring_days.includes(dayName(date)) && !task.excluded_dates?.includes(date) && !repeatEnded(task, date);
+  }
+  return !!task.task_date && task.task_date === date;
+};
+var streakSince = (streak, today) => {
+  const floor = addDays2(today, -STREAK_LOOKBACK_DAYS);
+  return streak.starts_on > floor ? streak.starts_on : floor;
+};
+function streakState({ streak, task, doneDates, marks, today, child }) {
+  const markOn = new Map(marks.filter((m) => m.streak_id === streak.id).map((m) => [m.date, m.done]));
+  const dayResult = (date) => {
+    const mark = markOn.get(date);
+    if (mark !== void 0) return mark ? "done" : "missed";
+    if (!task || isRestDate(child, date) || !plannedOn(task, date)) return date === today && !task ? "open" : "off";
+    if (doneDates?.has(date)) return "done";
+    return date < today ? "missed" : "open";
+  };
+  let count = 0;
+  const wins = [];
+  for (let date = streakSince(streak, today); date <= today; date = addDays2(date, 1)) {
+    const result = dayResult(date);
+    if (result === "done") {
+      if (count >= streak.goal) count = 0;
+      count++;
+      if (count === streak.goal) wins.push(date);
+    } else if (result === "missed") {
+      count = 0;
+    }
+  }
+  return { count, wins, today: dayResult(today) };
+}
+function streakStates(rows, tasks, today, child) {
+  return rows.streaks.filter((s) => s.is_active).map((streak) => {
+    const task = streak.task_id ? tasks.find((t) => t.id === streak.task_id) ?? null : null;
+    const doneDates = new Set(rows.completions.filter((c) => c.task_id === streak.task_id).map((c) => c.date));
+    return { streak, task, state: streakState({ streak, task, doneDates, marks: rows.marks, today, child }) };
+  });
+}
+function planStreaks(rows, tasks, today, child, iconFor) {
+  if (!rows?.streaks.length) return [];
+  return streakStates(rows, tasks, today, child).map(({ streak, task, state }) => ({
+    id: streak.id,
+    title: streak.title,
+    icon: streak.icon || (task ? iconFor(task.name ?? streak.title, task.icon) : streak.night ? "bed" : "star"),
+    goal: streak.goal,
+    count: state.count,
+    prize: 0,
+    night: streak.night
+  }));
+}
+
 // src/lib/devicePlan.ts
 function devicePlan(rows) {
   const child = childFromRow(rows.child);
@@ -4127,10 +4280,13 @@ function devicePlan(rows) {
     starts: rows.sessions.filter((s) => toPSTDateString(s.started_at) === today),
     notes: rows.notes,
     freeTime: rows.freeTime ?? [],
+    moreTime: rows.moreTime ?? [],
+    streaks: planStreaks(rows.streaks, rows.tasks, today, child, taskIconKey),
     holidays: rows.holidays
   });
 }
 export {
+  STREAK_LOOKBACK_DAYS,
   SYSTEM_TASK_NAMES,
   devicePlan,
   getPSTDateString,
@@ -4140,4 +4296,4 @@ export {
   resolvePetId,
   toPSTDateString
 };
-export const PLAN_REV = "85be5c8282";
+export const PLAN_REV = "b29dc4a92a";

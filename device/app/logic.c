@@ -82,10 +82,95 @@ int32_t logic_run_remaining(const logic_now_t *n, const day_plan_t *p, int task,
     return dur - (now_s - run - paused);
 }
 
+/* What the morning never moves, and has to be over by. */
+static bool holds_morning(const day_task_t *t)
+{
+    return t->event || t->bedtime_routine || (t->system != SYS_NONE && t->system != SYS_BREAKFAST && t->system != SYS_WAKE);
+}
+
+int logic_morning_wake(const day_plan_t *p, int *until)
+{
+    int w = -1;
+    for (int i = 0; i < p->ntasks && w < 0; i++) if (p->tasks[i].system == SYS_WAKE) w = i;
+    if (until) {
+        *until = 24 * 60;
+        for (int i = w + 1; w >= 0 && i < p->ntasks; i++)
+            if (holds_morning(&p->tasks[i])) { *until = p->tasks[i].start; break; }
+    }
+    return w;
+}
+
+bool logic_in_morning(const day_plan_t *p, int task)
+{
+    int w = logic_morning_wake(p, NULL);
+    if (w < 0 || task <= w || task >= p->ntasks) return false;
+    for (int i = w + 1; i <= task; i++) if (holds_morning(&p->tasks[i])) return false;
+    return true;
+}
+
+#define MORNING_LEAST 5   /* minutes: no row gets shorter than this while they all still fit */
+
+void logic_morning(day_plan_t *p, int up)
+{
+    int until, w = logic_morning_wake(p, &until);
+    if (w < 0) return;
+    int last = w;
+    while (last + 1 < p->ntasks && !holds_morning(&p->tasks[last + 1])) last++;
+    for (int i = w; i <= last; i++) { p->tasks[i].start = p->tasks[i].plan_start; p->tasks[i].end = p->tasks[i].plan_end; }
+    if (up <= p->tasks[w].plan_start || up >= until) return;
+    /* Wake Up done: what is left of the morning runs from then */
+    if (done(&p->tasks[w])) {
+        up = MAX(up, (int)(p->tasks[w].done_at / 60));
+        /* (its row runs until then, so the wait before it doesn't read as free time) */
+        if (up > p->tasks[w].plan_end) p->tasks[w].end = (int16_t)MIN(up, until);
+    }
+    if (up >= until) return;
+
+    /* the rows still to do, in order, and what they'd need from the minute the child got up */
+    int row[DAY_MAX_TASKS], len[DAY_MAX_TASKS], n = 0, total = 0, cursor = up;
+    for (int i = w; i <= last; i++) {
+        const day_task_t *t = &p->tasks[i];
+        if (done(t) || t->plan_end <= t->plan_start) continue;
+        row[n] = i;
+        len[n] = t->plan_end - t->plan_start;
+        total += len[n];
+        cursor = MAX(cursor, (int)t->plan_start) + len[n];
+        n++;
+    }
+    if (!n) return;
+    if (cursor > until) {
+        /* it doesn't fit: every row gives up the same share */
+        int room = until - up;
+        if (room < n) return;   /* not a minute each: the morning is over, the day shows as planned */
+        int least = MORNING_LEAST, floors = 0, sum = 0;
+        for (int k = 0; k < n; k++) floors += MIN(len[k], least);
+        if (floors > room) least = 1;
+        int give[DAY_MAX_TASKS];
+        for (int k = 0; k < n; k++) { give[k] = MAX(MIN(len[k], least), len[k] * room / total); sum += give[k]; }
+        while (sum > room) for (int k = n - 1; k >= 0 && sum > room; k--) if (give[k] > MIN(len[k], least)) { give[k]--; sum--; }
+        while (sum < room) {
+            int before = sum;
+            for (int k = 0; k < n && sum < room; k++) if (give[k] < len[k]) { give[k]++; sum++; }
+            if (sum == before) break;
+        }
+        for (int k = 0; k < n; k++) len[k] = give[k];
+    }
+    cursor = up;
+    for (int k = 0; k < n; k++) {
+        day_task_t *t = &p->tasks[row[k]];
+        int s = MAX(cursor, (int)t->plan_start);
+        t->start = (int16_t)s;
+        t->end = (int16_t)(s + len[k]);
+        cursor = t->end;
+    }
+}
+
 bool logic_can_pull(const day_plan_t *p, int task, int32_t now_s)
 {
+    if (task < 0) return false;
     const day_task_t *t = &p->tasks[task];
-    return task >= 0 && !logic_fixed(t) && !done(t) && t->started_at < 0 && t->start > now_s / 60;
+    if (t->event || done(t) || t->started_at >= 0 || t->start <= now_s / 60) return false;
+    return !logic_fixed(t) || logic_in_morning(p, task);
 }
 
 void logic_pull_forward(day_plan_t *p, int task, int32_t now_s)
@@ -99,7 +184,7 @@ void logic_pull_forward(day_plan_t *p, int task, int32_t now_s)
     int prev_end = t->end;
     for (int j = task + 1; j < p->ntasks; j++) {
         day_task_t *r = &p->tasks[j];
-        if (logic_fixed(r)) break;
+        if (logic_fixed(r) && !logic_in_morning(p, j)) break;
         if (done(r)) continue;
         if (r->started_at >= 0) break;   /* a task the child already started stays where it is */
         int orig = r->start, next = MAX(orig - delta, prev_end);
@@ -245,7 +330,8 @@ void logic_now(const day_plan_t *p, int32_t now_s, logic_now_t *o)
     }
 
     o->wake = p->child.wake >= 0 ? p->child.wake : 7 * 60;
-    for (int i = 0; i < p->ntasks; i++) if (p->tasks[i].system == SYS_WAKE) { o->wake = o->start[i]; break; }
+    /* (the plan's own time: a morning that starts late moves the row, not the wake-up time) */
+    for (int i = 0; i < p->ntasks; i++) if (p->tasks[i].system == SYS_WAKE) { o->wake = p->tasks[i].plan_start; break; }
     o->before_wake = now_m < o->wake;
     o->has_timed = p->ntasks > 0;
     if (p->ntasks) o->day_over = now_m >= p->tasks[p->ntasks - 1].end;

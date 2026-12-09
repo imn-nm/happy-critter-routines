@@ -45,6 +45,9 @@ import { toast as sonner } from "sonner";
 import { findNextFreeSlot, roundUpToGrid, DEFAULT_SLOT_MINUTES } from "@/utils/schedule";
 import StarBadge from "@/components/StarBadge";
 import FreeTimeGift from "@/components/FreeTimeGift";
+import MoreTime from "@/components/MoreTime";
+import StreaksCard from "@/components/StreaksCard";
+import { buildTodaysSchedule } from "@/utils/todaysSchedule";
 import AlarmCard from "@/components/AlarmCard";
 
 /** The sticky Add Routine / Add to Schedule bar; the To-do tray pins on top of it. */
@@ -804,6 +807,11 @@ const ChildDashboard = () => {
 
   const isDayTab = scheduleTab === "timeline";
   const isViewingToday = format(currentDate, 'yyyy-MM-dd') === getPSTDateString();
+  // Today's timed rows, for "Add time to a task".
+  const todayKey = getPSTDateString();
+  const todaysRows = isViewingToday && child
+    ? buildTodaysSchedule({ tasksWithCompletion: getTasksWithCompletionStatus(), child, holidays, todaysHoliday: holidays.find(h => todayKey >= h.date && todayKey <= (h.end_date || h.date)) })
+    : [];
 
   // Day / Month segmented switch (Figma 355:385). Sits at the top of the
   // schedule card on both tabs.
@@ -921,6 +929,12 @@ const ChildDashboard = () => {
 
         {/* Free time a grown-up gives right now: the child's day makes room for it */}
         {isViewingToday && !isRestDay && <FreeTimeGift childId={child.id} childName={child.name} />}
+
+        {/* More minutes for one of today's tasks: the tasks behind it move later */}
+        {isViewingToday && !isRestDay && <MoreTime childId={child.id} schedule={todaysRows} />}
+
+        {/* Streaks: days in a row, a cheer on MyToki, stars from the grown-up at the goal */}
+        {isViewingToday && <StreaksCard child={child} tasks={tasks} onGiveStars={(n) => adjustChildCoins(child.id, n)} />}
 
         {/* MyToki's alarm on the day shown, and its switches */}
         <AlarmCard child={child} date={selectedDayString} onUpdateChild={updateChild} onChanged={() => refetch()} />

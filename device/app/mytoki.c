@@ -51,9 +51,9 @@
 #define IDLE_HOME_MS 45000
 #define ALARM_LOOP_MS 2000         /* the alarm's phrase again every 2 s while it rings (user, 2026-10-22: a loop, not a chirp every half minute)... */
 #define ALARM_SOFT_MS 20000        /* ...quiet for the first 20 s, a little louder for the next 20, then full... */
-#define ALARM_LOOP_FOR_MS (15 * 60 * 1000)   /* ...for a quarter of an hour */
-#define ALARM_EXPIRES_S (30 * 60)  /* half an hour after wake-up the alarm is over, button or not (user, 2026-11-18): by the
-                                    * clock, so a MyToki that was flat or off in the morning doesn't ring when it comes back */
+#define ALARM_RING_S (30 * 60)     /* ...for half an hour after wake-up at most (user, 2026-12-09), until the button: by the
+                                    * clock, so a MyToki that was flat or off in the morning doesn't ring when it comes back.
+                                    * Quiet after that, it still waits for the button: the morning starts when the child does */
 #define PING_FOR_MS 30000          /* "Ring MyToki now" rings for half a minute at most */
 #define SNOOZE_S (5 * 60)
 #define MAX_SNOOZES 2
@@ -123,6 +123,7 @@ static struct {
     uint8_t snoozes;
     int32_t snooze_until;       /* seconds of the day */
     uint32_t imup_until;        /* ms: the 3 s "You're up!" */
+    int32_t up_s;               /* when the child got up today (I'm up, or the first thing done on Wake Up), s of the day; -1 not yet */
     uint32_t alarm_next_ms;     /* when the alarm's phrase plays next */
     uint32_t alarm_ring_ms;     /* when it began ringing (again, after a snooze) */
     int school_task;            /* today's School row, or -1 */
@@ -321,6 +322,7 @@ static void send(const char *type, const char *key, const char *id, int extra)
 }
 
 /* ================================================================ progress kept on the device */
+static void morning_up(void);
 static void save_progress(void)
 {
     cJSON *root = cJSON_CreateObject();
@@ -345,6 +347,7 @@ static void save_progress(void)
         if (app.plan->rewards[i].state == REWARD_WAITING) cJSON_AddItemToArray(asked, cJSON_CreateString(app.plan->rewards[i].id));
     cJSON_AddBoolToObject(root, "alarm", app.alarm_ack);
     cJSON_AddNumberToObject(root, "snoozes", app.snoozes);
+    if (app.up_s >= 0) cJSON_AddNumberToObject(root, "up", app.up_s);
     cJSON_AddBoolToObject(root, "welcome", app.welcome_ack);
     char *s = cJSON_PrintUnformatted(root);
     if (s) { hal_store_set("progress", s); cJSON_free(s); }
@@ -362,6 +365,7 @@ static void set_step(int f, int i, bool on)
     if (!!(app.ticks[f] & (1u << i)) == on) return;
     if (on) app.ticks[f] |= (uint16_t)(1u << i);
     else app.ticks[f] &= (uint16_t)~(1u << i);
+    if (on && app.plan->tasks[f].system == SYS_WAKE) morning_up();
     save_progress();
     if (app.state == ST_EVENT_PREP && steps_all(f)) {
         app.ready_task = f;
@@ -391,6 +395,7 @@ static void apply_progress(day_plan_t *p, int32_t now_s)
     app.alarm_ack = app.welcome_ack = false;
     app.snoozes = 0;
     app.snooze_until = 0;
+    app.up_s = -1;
     static char buf[4096];
     if (!hal_store_get("progress", buf, sizeof buf)) return;
     cJSON *root = cJSON_Parse(buf);
@@ -427,6 +432,16 @@ static void apply_progress(day_plan_t *p, int32_t now_s)
         app.welcome_ack = cJSON_IsTrue(cJSON_GetObjectItem(root, "welcome"));
         const cJSON *sn = cJSON_GetObjectItem(root, "snoozes");
         if (cJSON_IsNumber(sn)) app.snoozes = (uint8_t)sn->valuedouble;
+        /* when the child got up: a plan that knows already has the morning laid out from then; one
+         * that doesn't yet (or a server that never heard) gets it laid out here */
+        const cJSON *up = cJSON_GetObjectItem(root, "up");
+        int w = logic_morning_wake(p, NULL);
+        if (w >= 0 && p->tasks[w].started_at >= 0) app.up_s = p->tasks[w].started_at;
+        else if (w >= 0 && cJSON_IsNumber(up)) {
+            app.up_s = (int32_t)up->valuedouble;
+            p->tasks[w].started_at = app.up_s;
+            logic_morning(p, app.up_s / 60);
+        }
     }
     cJSON_Delete(root);
 }
@@ -799,11 +814,40 @@ void mytoki_open_pet(void);
 static void read_out(void);
 
 /* ================================================================ actions */
+/* The morning starts when the child does: until the button says I'm up (or, with no alarm, the
+ * first thing is done on the Wake Up row) MyToki waits on Wake Up, the morning laid out from now.
+ * From that moment it runs: Wake Up, breakfast and whatever else comes before School start then and
+ * are fitted in before it (logic_morning). Nobody came by the time School (or what else holds its
+ * time) starts: the morning is over, and the day shows as planned. */
+static void morning_follow(void)
+{
+    int w = logic_morning_wake(app.plan, NULL);
+    if (w < 0 || app.plan->tasks[w].done_at >= 0 || app.plan->tasks[w].started_at >= 0) return;
+    logic_morning(app.plan, app.now_s / 60);
+}
+
+static void morning_up(void)
+{
+    int until, w = logic_morning_wake(app.plan, &until);
+    if (w < 0 || app.up_s >= 0) return;
+    day_task_t *t = &app.plan->tasks[w];
+    if (t->started_at >= 0 || app.now_s < (int32_t)t->plan_start * 60 || app.now_s >= (int32_t)until * 60) return;
+    app.up_s = app.now_s;
+    t->started_at = app.now_s;
+    logic_morning(app.plan, app.now_s / 60);
+    send("im_up", "task_id", t->id, 0);
+    save_progress();
+}
+
 static void finish_task_at(int i, int32_t at_s)
 {
     day_task_t *t = &app.plan->tasks[i];
     if (t->done_at >= 0) return;
     t->done_at = at_s;
+    if (t->system == SYS_WAKE) {
+        if (app.up_s < 0) morning_up();
+        else logic_morning(app.plan, app.up_s / 60);   /* what is left of a late morning runs from here */
+    }
     app.reapply_until_s = app.now_s + SYNC_GRACE_S + REFRESH_MS / 1000 * 2;
     int32_t spent = at_s - logic_start(&app.now, app.plan, i) * 60;
     char at[8];
@@ -966,6 +1010,7 @@ static void imup_moves_on(void)
 static void start_next_now(void)
 {
     logic_now(app.plan, app.now_s, &app.now);
+    if (app.now.current >= 0) return;   /* something is on already (a late morning starts its next row at once) */
     if (!app.now.nupcoming) return;
     int nx = app.now.upcoming[0];
     if (!logic_can_pull(app.plan, nx, app.now_s)) return;
@@ -989,11 +1034,12 @@ static state_t derive(void)
     }
     if (app.plan->rest_day) return ST_REST;
     if (n->day_over) return ST_DAY_OVER;
-    /* the morning alarm: from wake-up until the button says I'm up, or half an hour has gone by.
-     * Nobody pressed it by then (asleep through it, or MyToki was flat): the morning is taken as
-     * started, with no "You're up!", and the day shows as it is. */
+    /* the morning alarm: from wake-up until the button says I'm up. It rings for half an hour at
+     * most, then waits quietly. Nobody pressed it by the time School (or whatever else holds its
+     * time) starts: the morning is over, with no "You're up!", and the day shows as it is. */
+    int until, wake_row = logic_morning_wake(app.plan, &until);
     if (app.plan->child.alarm && n->has_timed && !n->before_wake && !app.alarm_ack && !app.imup_until
-        && app.now_s >= (int32_t)n->wake * 60 + ALARM_EXPIRES_S) {
+        && app.now_s >= (wake_row >= 0 ? (int32_t)until * 60 : (int32_t)n->wake * 60 + ALARM_RING_S)) {
         app.alarm_ack = true;
         app.snooze_until = 0;
         save_progress();
@@ -1006,6 +1052,8 @@ static state_t derive(void)
         app.alarm_ack = true;
         save_progress();
         app.focus = -1;
+        morning_up();   /* the morning runs from here */
+        logic_now(app.plan, app.now_s, &app.now);
         imup_moves_on();
     }
     if (n->current >= 0) {
@@ -1871,6 +1919,11 @@ static void tick(lv_timer_t *timer)
             app.snoozes = 0;
             app.snooze_until = 0;
             app.imup_until = 0;
+            if (app.up_s >= 0) {
+                int w = logic_morning_wake(app.plan, NULL);
+                if (w >= 0) app.plan->tasks[w].started_at = -1;
+                app.up_s = -1;
+            }
             changed = true;
         }
         if (app.welcome_ack && app.school_task >= 0 && app.now_s < (int32_t)app.plan->tasks[app.school_task].end * 60) {
@@ -1893,6 +1946,7 @@ static void tick(lv_timer_t *timer)
     /* a new day, or time to look for changes (at most once a minute, in case the clock and the plan disagree) */
     if (!app.fetching && now_ms() - app.last_fetch > app.refresh_ms) request_plan();
 
+    morning_follow();
     logic_now(app.plan, app.now_s, &app.now);
     /* a whole-task checklist finished a moment ago, and nothing unticked: it's done, the next thing starts */
     if (app.auto_next >= 0 && (int32_t)(now_ms() - app.auto_next_at) >= 0) {
@@ -1944,8 +1998,8 @@ static void tick(lv_timer_t *timer)
     if (play_is_open()) play_set_time_left(app.state == ST_FREE ? app.now.free_remaining - GET_READY_S : 0);
     if (reminder_is_open()) reminder_update(app.now.free_remaining);
 
-    /* the alarm's phrase on a loop while it rings, soft at first, for the first quarter of an hour */
-    if (app.state == ST_ALARM && (int32_t)(now_ms() - app.alarm_next_ms) >= 0 && now_ms() - app.alarm_ring_ms < ALARM_LOOP_FOR_MS) {
+    /* the alarm's phrase on a loop while it rings, soft at first, for half an hour after wake-up at most */
+    if (app.state == ST_ALARM && (int32_t)(now_ms() - app.alarm_next_ms) >= 0 && app.now_s < (int32_t)app.now.wake * 60 + ALARM_RING_S) {
         uint32_t in = now_ms() - app.alarm_ring_ms;
         hal_play(in < ALARM_SOFT_MS ? HAL_SOUND_ALARM_SOFT : in < 2 * ALARM_SOFT_MS ? HAL_SOUND_ALARM_MID : HAL_SOUND_ALARM);
         app.alarm_next_ms += ALARM_LOOP_MS;
@@ -2697,6 +2751,12 @@ void mytoki_debug(const char *cmd)
         app.imup_until = 0;
         app.snooze_until = 0;
         app.last_now_s = INT32_MIN / 2;
+        /* and got up on time: the morning doesn't wait */
+        int w = app.have_plan ? logic_morning_wake(app.plan, NULL) : -1;
+        if (w >= 0 && app.plan->tasks[w].started_at < 0) {
+            app.up_s = app.plan->tasks[w].started_at = (int32_t)app.plan->tasks[w].plan_start * 60;
+            logic_morning(app.plan, app.plan->tasks[w].plan_start);
+        }
         save_progress();
         return;
     }

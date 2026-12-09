@@ -13,6 +13,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
   devicePlan,
   getPSTDateString,
+  toPSTDateString,
+  STREAK_LOOKBACK_DAYS,
   missingSystemTaskRows,
   normalizeOutfit,
   PLAN_REV,
@@ -67,10 +69,10 @@ async function dayPlan(childId: string) {
     if (error && error.code !== "23505") throw error; // 23505: another screen made it first
   }
   // What the browser's hooks load (useChildren, useTasks, useRewards, useTaskSessions, useHolidays,
-  // useUnseenParentNotes, useFreeTimeGrants).
+  // useUnseenParentNotes, useFreeTimeGrants, useMoreTime).
   const today = getPSTDateString();
   const since = new Date(Date.now() - 36 * 3600 * 1000).toISOString();
-  const [child, tasks, completions, rewards, purchases, sessions, holidays, notes, freeTime] = await Promise.all([
+  const [child, tasks, completions, rewards, purchases, sessions, holidays, notes, freeTime, moreTime] = await Promise.all([
     db.from("children").select("*").eq("id", childId).single(),
     db.from("tasks").select("*").eq("child_id", childId).order("sort_order", { ascending: true }),
     db.from("task_completions").select("*").eq("child_id", childId).eq("date", today),
@@ -80,8 +82,24 @@ async function dayPlan(childId: string) {
     db.from("holidays").select("*").eq("child_id", childId).order("date", { ascending: true }),
     db.from("parent_notes").select("*").eq("child_id", childId).is("seen_at", null).order("created_at", { ascending: true }).limit(20),
     db.from("free_time_grants").select("id, minutes, starts_at").eq("child_id", childId).gte("starts_at", since).order("starts_at", { ascending: true }),
+    db.from("task_time_adds").select("id, task_id, minutes, date").eq("child_id", childId).eq("date", today),
   ]);
+  // Streaks, when the child has any: their marks, and when the tasks they follow were done.
+  const streakRows = must(await db.from("streaks").select("*").eq("child_id", childId).eq("is_active", true)) ?? [];
+  let streaks;
+  if (streakRows.length) {
+    const from = new Date(Date.now() - (STREAK_LOOKBACK_DAYS + 2) * 86400 * 1000).toISOString().slice(0, 10);
+    const taskIds = streakRows.map((s) => s.task_id).filter(Boolean);
+    const [marks, done] = await Promise.all([
+      db.from("streak_marks").select("streak_id, date, done").eq("child_id", childId).gte("date", from),
+      taskIds.length
+        ? db.from("task_completions").select("task_id, date").eq("child_id", childId).in("task_id", taskIds).gte("date", from)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    streaks = { streaks: streakRows, marks: must(marks) ?? [], completions: must(done) ?? [] };
+  }
   return devicePlan({
+    streaks,
     child: must(child),
     tasks: must(tasks) ?? [],
     completions: must(completions) ?? [],
@@ -91,6 +109,7 @@ async function dayPlan(childId: string) {
     holidays: must(holidays) ?? [],
     notes: must(notes) ?? [],
     freeTime: must(freeTime) ?? [],
+    moreTime: must(moreTime) ?? [],
   });
 }
 
@@ -186,6 +205,19 @@ async function save(childId: string, ev: DeviceEvent) {
         kind: ev.type === "task_start" ? "start" : "next_now",
         ...(at ? { started_at: at } : {}),
       }));
+      return { saved: ev.type };
+    }
+    case "im_up": {
+      // "I'm up" (or the first thing done on Wake Up): the morning runs from this minute. Kept as a
+      // start on the Wake Up row, once a day; the plan lays the morning out from it (applyLateMorning).
+      const wake = await owned("tasks", ev.task_id, childId);
+      if (!wake || wake.name !== "Wake Up") return ignored("not this child's Wake Up");
+      const since = new Date(Date.now() - 20 * 3600 * 1000).toISOString();
+      const earlier = must(await db.from("task_sessions").select("started_at").eq("child_id", childId).eq("task_id", wake.id).gte("started_at", since)) ?? [];
+      const day = ev.date && /^\d{4}-\d{2}-\d{2}$/.test(ev.date) ? ev.date : getPSTDateString();
+      if (earlier.some((s) => toPSTDateString(s.started_at) === day)) return ignored("already up");
+      const when = at ?? new Date().toISOString();
+      must(await db.from("task_sessions").insert({ child_id: childId, task_id: wake.id, kind: "start", started_at: when, is_active: false, ended_at: when }));
       return { saved: ev.type };
     }
     case "reward_request": {

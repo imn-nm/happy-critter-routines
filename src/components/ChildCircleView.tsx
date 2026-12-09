@@ -13,6 +13,10 @@ import { useTaskSessions } from "@/hooks/useTaskSessions";
 import { useHolidays } from "@/hooks/useHolidays";
 import { markParentNoteSeen, useUnseenParentNotes } from "@/hooks/useParentNotes";
 import { useFreeTimeGrants } from "@/hooks/useFreeTimeGrants";
+import { useMoreTime } from "@/hooks/useMoreTime";
+import { useStreaks } from "@/hooks/useStreaks";
+import { planStreaks } from "@/utils/streaks";
+import { taskIconKey } from "@/utils/taskIcon";
 import { buildTodaysSchedule, todaysChores } from "@/utils/todaysSchedule";
 import { buildDayPlan } from "@/lib/dayPlan";
 import { ensureSystemTasksExist } from "@/utils/systemTasks";
@@ -39,6 +43,10 @@ const ChildCircleView = ({ childId, size, keyboard = true }: Props) => {
   const { notes } = useUnseenParentNotes(childId);
   // Free time a grown-up gave: the day makes room for it.
   const { grants: freeTime } = useFreeTimeGrants(childId);
+  // Minutes a grown-up added to a task today: the tasks behind it move later.
+  const { adds: moreTime } = useMoreTime(childId);
+  // Streaks a grown-up set up: MyToki cheers when one grows.
+  const { rows: streakRows } = useStreaks(childId);
   const [systemTasksReady, setSystemTasksReady] = useState(false);
 
   useEffect(() => {
@@ -65,12 +73,14 @@ const ChildCircleView = ({ childId, size, keyboard = true }: Props) => {
       starts: sessions,
       notes,
       freeTime,
+      moreTime,
+      streaks: planStreaks(streakRows, tasksWithCompletion, today, child, taskIconKey),
       holidays,
     });
     return JSON.stringify(plan);
     // getTasksWithCompletionStatus makes a fresh array each render; the pieces it is made of are the inputs
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [child, systemTasksReady, tasksLoading, completions, rewards, purchases, holidays, todaysHoliday, today, sessions, notes, freeTime, tasksWithCompletion.length, JSON.stringify(tasksWithCompletion.map(t => [t.id, t.isCompleted, t.updated_at]))]);
+  }, [child, systemTasksReady, tasksLoading, completions, rewards, purchases, holidays, todaysHoliday, today, sessions, notes, freeTime, moreTime, streakRows, tasksWithCompletion.length, JSON.stringify(tasksWithCompletion.map(t => [t.id, t.isCompleted, t.updated_at]))]);
 
   const onEvent = async (ev: CircleEvent & { note_id?: string }) => {
     if (!child) return;
@@ -83,6 +93,9 @@ const ChildCircleView = ({ childId, size, keyboard = true }: Props) => {
       } else if (ev.type === "task_start" && ev.task_id) {
         // the button on a task that waits for it: its timer runs from now
         await startSession(ev.task_id, "start");
+      } else if (ev.type === "im_up" && ev.task_id) {
+        // "I'm up": the morning runs from now (a start on the Wake Up row)
+        if (!sessions.some(s => s.task_id === ev.task_id)) await startSession(ev.task_id, "start");
       } else if (ev.type === "next_now" && ev.task_id) {
         // finished early: the next task starts now and the ones behind it move up
         await startSession(ev.task_id, "next_now");

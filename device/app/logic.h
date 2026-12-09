@@ -52,7 +52,26 @@ int16_t logic_start(const logic_now_t *n, const day_plan_t *p, int task);
 int32_t logic_run_remaining(const logic_now_t *n, const day_plan_t *p, int task, int32_t now_s);
 /* A task that holds its time whatever happens: meals, school, bedtime, events, set-time tasks. */
 bool logic_fixed(const day_task_t *t);
-/* Could the button pull this task forward to now? (not fixed, not done, not started, still ahead) */
+/* Could the button pull this task forward to now? (not fixed, not done, not started, still ahead;
+ * in the morning breakfast and set-time tasks can be, so Done on Wake Up starts breakfast) */
 bool logic_can_pull(const day_plan_t *p, int task, int32_t now_s);
+/*
+ * The morning starts when the child does (utils/liveDay.ts applyLateMorning). The morning is the
+ * Wake Up row and what follows it up to the first thing that holds its time: School, an event, lunch,
+ * dinner, the bedtime routine, bedtime.
+ *
+ * logic_morning lays it out from the minute the child got up (or from now, while MyToki still
+ * waits for them): Wake Up starts then, each row behind it starts no sooner than the one in front
+ * ends (so free time goes first), and when that no longer fits before the thing that holds its time,
+ * every row gets shorter by the same share, none under 5 minutes while that fits. Up on time, or too
+ * late for any of it: the plan's own times. Once Wake Up is done, what is left runs from then. It starts from the plan's times every call, so it can
+ * be called again and again.
+ */
+void logic_morning(day_plan_t *p, int up_min);
+/* The Wake Up row, or -1; *until is the minute the morning must be over by (24:00 with nothing after). */
+int logic_morning_wake(const day_plan_t *p, int *until);
+/* Is this row part of the morning (after Wake Up, before the thing that holds its time)? */
+bool logic_in_morning(const day_plan_t *p, int task);
+
 /* "Next now": the task starts this minute and the movable tasks behind it move up (the plan is edited). */
 void logic_pull_forward(day_plan_t *p, int task, int32_t now_s);

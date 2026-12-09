@@ -40,8 +40,9 @@ import { ensureSystemTasksExist, getSystemTaskScheduleForDay, isSystemTaskName, 
 import { isBedtimeRoutine, tieDay } from "@/utils/dayTies";
 import { clampScheduleOverlaps } from "@/utils/scheduleOverlap";
 import { buildTodaysSchedule } from "@/utils/todaysSchedule";
-import { applyFreeTime, applyNextNow, applyRunWindows, canPullForward, freeWindows, hhmm as hhmmOf, markMissed, pausedBy, runWindows, runningRemaining, startsByTask, toMin as minOf } from "@/utils/liveDay";
+import { applyFreeTime, applyLateMorning, applyMoreTime, applyNextNow, minuteOfDay, moreTimeByTask, morningUp, applyRunWindows, canPullForward, freeWindows, hhmm as hhmmOf, markMissed, pausedBy, runWindows, runningRemaining, startsByTask, toMin as minOf } from "@/utils/liveDay";
 import { useFreeTimeGrants } from "@/hooks/useFreeTimeGrants";
+import { useMoreTime } from "@/hooks/useMoreTime";
 import { format } from 'date-fns';
 import { cn } from "@/lib/utils";
 import { lockParentMode } from "@/lib/parentLock";
@@ -74,6 +75,7 @@ const ChildInterface = ({ childId: propChildId, preview }: ChildInterfaceProps =
   const { tasks, completions, completeTask, uncompleteTask, pendingCount, updateTask, getTasksWithCompletionStatus, refetch: refetchTasks } = useTasks(childId);
   const { sessions, startSession, endSession, getActiveSessionForTask } = useTaskSessions(childId);
   const { grants: freeTimeGrants } = useFreeTimeGrants(childId);
+  const { adds: moreTime } = useMoreTime(childId);
   const { holidays, isHoliday } = useHolidays(childId);
 
   const [showSchedule, setShowSchedule] = useState(false);
@@ -393,7 +395,11 @@ const ChildInterface = ({ childId: propChildId, preview }: ChildInterfaceProps =
   const nowMinLive = (() => { const [h, m] = getPSTTimeString().split(':').map(Number); return h * 60 + m; })();
   const plannedSchedule = (() => {
     // Free time a grown-up gave makes room in the day (utils/liveDay applyFreeTime).
-    const planned = applyFreeTime(applyNextNow(getTodaysSchedule(), startMarks), freeWindows(freeTimeGrants, getPSTDateString()));
+    // The morning starts when the child does: laid out from when they got up, or from now while it waits.
+    const today = getTodaysSchedule();
+    const wakeDone = completions.find(c => c.task_id === today.find(t => t.name === 'Wake Up')?.id);
+    const late = applyLateMorning(today, morningUp(today, startMarks, nowMinLive).up, wakeDone ? minuteOfDay(wakeDone.completed_at) : null);
+    const planned = applyFreeTime(applyMoreTime(applyNextNow(late, startMarks), moreTimeByTask(moreTime, getPSTDateString())), freeWindows(freeTimeGrants, getPSTDateString()));
     if (!preview) return planned;
     const now = getPSTDate();
     const nowMin = now.getHours() * 60 + now.getMinutes();

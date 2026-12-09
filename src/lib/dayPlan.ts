@@ -18,7 +18,8 @@ import { taskIconKey } from '@/utils/taskIcon';
 import { wheelOptionsFor } from '@/lib/spinningWheel';
 import { getPSTDateString, toPSTDateString } from '@/utils/pstDate';
 import type { TaskRow } from '@/utils/todaysSchedule';
-import { applyFreeTime, applyNextNow, freeWindows, hhmm as hhmmOf, startsByTask, type FreeTimeGrant, type TaskStart } from '@/utils/liveDay';
+import type { PlanStreak } from '@/utils/streaks';
+import { applyFreeTime, applyLateMorning, applyMoreTime, applyNextNow, freeWindows, moreTimeByTask, morningOf, type TimeAdd, hhmm as hhmmOf, startsByTask, type FreeTimeGrant, type TaskStart } from '@/utils/liveDay';
 
 export interface DayPlanTask {
   id: string;
@@ -80,6 +81,8 @@ export interface DayPlan {
   free_time?: { id: string; start: string; end: string; minutes: number }[];
   chores: { id: string; title: string; icon: string; from?: string; to?: string; done: boolean }[];
   rewards: { id: string; title: string; icon: string; color: string; cost: number; state: 'waiting' | 'approved' | 'denied' | null; note?: string; note_id?: string }[];
+  /** Streaks a grown-up set up, as they stand today (utils/streaks). The prize is 0: the stars come from a grown-up. */
+  streaks?: PlanStreak[];
   wheel: string[];
 }
 
@@ -119,6 +122,10 @@ export interface DayPlanInput {
   notes?: ParentNote[];
   /** Free time a grown-up gave (free_time_grants): the day makes room for it. */
   freeTime?: FreeTimeGrant[];
+  /** Minutes a grown-up added to a task today (task_time_adds): the day makes room for them. */
+  moreTime?: TimeAdd[];
+  /** Streaks as they stand today (planStreaks). */
+  streaks?: PlanStreak[];
   /** No-school holidays: a day off follows the weekend alarm. */
   holidays?: HolidayLike[];
 }
@@ -138,13 +145,16 @@ const clipNote = (text: string) => {
   return `${(cut > out.length * 0.6 ? out.slice(0, cut) : out).replace(/[\s.,;:!?]+$/, '')}…`;
 };
 
-export function buildDayPlan({ child, schedule: planned, chores, completions, rewards, purchases, restDay, starts = [], notes = [], freeTime = [], holidays = [] }: DayPlanInput): DayPlan {
+export function buildDayPlan({ child, schedule: planned, chores, completions, rewards, purchases, restDay, starts = [], notes = [], freeTime = [], moreTime = [], streaks = [], holidays = [] }: DayPlanInput): DayPlan {
   const today = getPSTDateString();
   // "Next now" pulls are applied here so the device gets concrete times; the
   // waits, Start taps and pauses it works out on its own clock (logic.c).
   const marks = startsByTask(starts);
   const windows = freeWindows(freeTime, today);
-  const schedule = applyFreeTime(applyNextNow(planned, marks), windows);
+  // So is a morning that started late: once the child is up (a start on the
+  // Wake Up row) it is laid out from that minute. Until then the device waits.
+  const wakeId = morningOf(planned)?.wake.id;
+  const up = wakeId ? marks.get(wakeId)?.minute : undefined;
   const doneAt = (taskId: string) => {
     const c = completions.find(x => x.task_id === taskId && (x.date === today || toPSTDateString(x.completed_at) === today));
     if (!c) return undefined;
@@ -152,6 +162,8 @@ export function buildDayPlan({ child, schedule: planned, chores, completions, re
     const pst = new Date(d.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
     return hhmm(pst.getHours() * 60 + pst.getMinutes());
   };
+  const wakeDone = wakeId ? doneAt(wakeId) : undefined;
+  const schedule = applyFreeTime(applyMoreTime(applyNextNow(applyLateMorning(planned, up, wakeDone ? toMin(wakeDone) : null), marks), moreTimeByTask(moreTime, today)), windows);
   const timed = schedule.filter(t => t.type !== 'floating' && t.scheduled_time && t.scheduled_time.toString().trim() !== '');
   const wakeRow = timed.find(t => t.name === 'Wake Up');
   const wake = (wakeRow?.scheduled_time || child.wake_time || '07:00').slice(0, 5);
@@ -248,6 +260,7 @@ export function buildDayPlan({ child, schedule: planned, chores, completions, re
         ...(note ? { note: clipNote(note.body), note_id: note.id } : {}),
       };
     }),
+    ...(streaks.length ? { streaks: streaks.slice(0, 4) } : {}),
     wheel: wheelOptionsFor(child.spinning_wheel_options),
   };
 }

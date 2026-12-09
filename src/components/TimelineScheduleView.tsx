@@ -917,13 +917,18 @@ const TimelineScheduleView = ({
   const { sessions } = useTaskSessions(child.id);
   const { toast } = useToast();
   // Today only: has the child pressed Start on it yet?
-  const startNoteFor = (task: { id: string; needs_start?: boolean }, time: string, done: boolean) => {
+  const startNoteFor = (task: { id: string; name?: string; needs_start?: boolean }, time: string, done: boolean) => {
     if (done || selectedDayString !== getPSTDateString()) return undefined;
     const started = sessions.filter(s => s.task_id === task.id).sort((a, b) => a.started_at.localeCompare(b.started_at))[0];
     const clock = (m: number) => `${((m / 60 | 0) % 12) || 12}:${String(m % 60).padStart(2, '0')}`;
+    const [h, m] = time.split(':').map(Number);
+    // The morning starts when they do: Wake Up waits for "I'm up" on MyToki.
+    if (task.name === 'Wake Up') {
+      if (started) return `Up at ${clock(minuteOfDay(started.started_at))}`;
+      return nowMinutes > h * 60 + m && nowMinutes < 12 * 60 ? 'Morning not started yet' : undefined;
+    }
     if (started) return `${started.kind === 'next_now' ? 'Started early' : 'Started'} ${clock(minuteOfDay(started.started_at))}`;
     if (!task.needs_start) return undefined;
-    const [h, m] = time.split(':').map(Number);
     return nowMinutes > h * 60 + m ? `Waiting to start since ${clock(h * 60 + m)}` : undefined;
   };
 
