@@ -45,9 +45,8 @@ import { toast as sonner } from "sonner";
 import { findNextFreeSlot, roundUpToGrid, DEFAULT_SLOT_MINUTES } from "@/utils/schedule";
 import StarBadge from "@/components/StarBadge";
 import FreeTimeGift from "@/components/FreeTimeGift";
-import MoreTime from "@/components/MoreTime";
-import StreaksCard from "@/components/StreaksCard";
-import { buildTodaysSchedule } from "@/utils/todaysSchedule";
+import { useStreaks } from "@/hooks/useStreaks";
+import { streakStates } from "@/utils/streaks";
 import AlarmCard from "@/components/AlarmCard";
 
 /** The sticky Add Routine / Add to Schedule bar; the To-do tray pins on top of it. */
@@ -75,6 +74,7 @@ const ChildDashboard = () => {
   const { routines } = useRoutines(childId);
   // No-school holidays count as days off for weekend wake-up and bedtime.
   const { holidays } = useHolidays(childId);
+  const streaks = useStreaks(childId);
   // Rest day applies to whichever day the parent is currently viewing; a
   // child can have any number of them.
   const selectedDayString = child ? format(currentDate, 'yyyy-MM-dd') : '';
@@ -807,11 +807,9 @@ const ChildDashboard = () => {
 
   const isDayTab = scheduleTab === "timeline";
   const isViewingToday = format(currentDate, 'yyyy-MM-dd') === getPSTDateString();
-  // Today's timed rows, for "Add time to a task".
-  const todayKey = getPSTDateString();
-  const todaysRows = isViewingToday && child
-    ? buildTodaysSchedule({ tasksWithCompletion: getTasksWithCompletionStatus(), child, holidays, todaysHoliday: holidays.find(h => todayKey >= h.date && todayKey <= (h.end_date || h.date)) })
-    : [];
+  // A streak reached its goal and the stars for it haven't been given (or passed on) yet: a dot on the star button.
+  const streakWinWaiting = streakStates(streaks.rows, tasks, getPSTDateString(), child)
+    .some(({ streak, state }) => state.wins.some(d => !streaks.wins.some(w => w.streak_id === streak.id && w.reached_on === d)));
 
   // Day / Month segmented switch (Figma 355:385). Sits at the top of the
   // schedule card on both tabs.
@@ -862,11 +860,14 @@ const ChildDashboard = () => {
             <ChevronLeft className="w-5 h-5" strokeWidth={2} />
           </button>
           <div className="flex items-center gap-sp-2">
-            <StarBadge
-              count={child.currentCoins}
-              onClick={() => setShowRewards(true)}
-              aria-label={`${child.currentCoins} stars — open rewards`}
-            />
+            <span className="relative inline-flex">
+              <StarBadge
+                count={child.currentCoins}
+                onClick={() => setShowRewards(true)}
+                aria-label={`${child.currentCoins} stars, open rewards and streaks${streakWinWaiting ? ". A streak reached its goal" : ""}`}
+              />
+              {streakWinWaiting && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-focus-pink" />}
+            </span>
             
             <QuickAccessMenu
               childName={child.name}
@@ -929,12 +930,6 @@ const ChildDashboard = () => {
 
         {/* Free time a grown-up gives right now: the child's day makes room for it */}
         {isViewingToday && !isRestDay && <FreeTimeGift childId={child.id} childName={child.name} />}
-
-        {/* More minutes for one of today's tasks: the tasks behind it move later */}
-        {isViewingToday && !isRestDay && <MoreTime childId={child.id} schedule={todaysRows} />}
-
-        {/* Streaks: days in a row, a cheer on MyToki, stars from the grown-up at the goal */}
-        {isViewingToday && <StreaksCard child={child} tasks={tasks} onGiveStars={(n) => adjustChildCoins(child.id, n)} />}
 
         {/* MyToki's alarm on the day shown, and its switches */}
         <AlarmCard child={child} date={selectedDayString} onUpdateChild={updateChild} onChanged={() => refetch()} />
@@ -1043,6 +1038,8 @@ const ChildDashboard = () => {
             onUpdateCoins={updateChildCoins}
             onAdjustCoins={(d) => adjustChildCoins(child.id, d)}
             onClose={() => setShowRewards(false)}
+            streaks={streaks}
+            tasks={tasks}
           />
         </DialogContent>
       </Dialog>

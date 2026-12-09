@@ -3728,7 +3728,7 @@ function applyMoreTime(schedule, adds) {
   if (!adds.size) return schedule;
   const rows = schedule.map((r) => ({ ...r }));
   const bedtime = bedtimeOf(rows);
-  const targets = rows.filter((r) => timed(r) && adds.has(r.id) && !r.isCompleted && !staysPut(r)).sort((a, b) => toMin(a.scheduled_time) - toMin(b.scheduled_time));
+  const targets = rows.filter((r) => timed(r) && adds.has(r.id) && !r.isCompleted && r.name !== "Bedtime").sort((a, b) => toMin(a.scheduled_time) - toMin(b.scheduled_time));
   if (!targets.length) return schedule;
   for (const t of targets) {
     const start = toMin(t.scheduled_time), oldEnd = start + (t.duration ?? 0);
@@ -4296,4 +4296,4 @@ export {
   resolvePetId,
   toPSTDateString
 };
-export const PLAN_REV = "b29dc4a92a";
+export const PLAN_REV = "fe6a6c5c68";

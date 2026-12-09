@@ -1,5 +1,5 @@
 /**
- * Streaks on the child's page: something done several planned days in a row. A streak follows a
+ * Streaks, in the Rewards window: something done several planned days in a row. A streak follows a
  * task or chore, or anything else a grown-up ticks themself ("Stayed in bed all night"). A missed
  * planned day starts it again, quietly. At the goal MyToki cheers and the grown-up is offered the
  * stars to give with one tap: stars never come by themselves (utils/streaks).
@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { Flame, Plus, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { useStreaks } from "@/hooks/useStreaks";
+import type { useStreaks } from "@/hooks/useStreaks";
 import { sendParentNote } from "@/hooks/useParentNotes";
 import type { Child } from "@/hooks/useChildren";
 import type { Task } from "@/hooks/useTasks";
@@ -19,14 +19,16 @@ import { cn } from "@/lib/utils";
 interface Props {
   child: Child;
   tasks: Task[];
+  /** The child's streaks (useStreaks), owned by the page so its star button can show a win is waiting. */
+  streaks: ReturnType<typeof useStreaks>;
   /** Gives stars (the atomic +/- on the balance). */
   onGiveStars: (stars: number) => Promise<unknown>;
 }
 
 const GOALS = [3, 5, 7];
 
-const StreaksCard = ({ child, tasks, onGiveStars }: Props) => {
-  const { rows, wins, loading, create, remove, mark, noteWin } = useStreaks(child.id);
+const StreaksCard = ({ child, tasks, streaks, onGiveStars }: Props) => {
+  const { rows, wins, loading, create, remove, mark, noteWin } = streaks;
   const today = getPSTDateString();
   const states = useMemo(() => streakStates(rows, tasks, today, child), [rows, tasks, today, child]);
 
@@ -67,23 +69,17 @@ const StreaksCard = ({ child, tasks, onGiveStars }: Props) => {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="min-h-11 inline-flex items-center gap-1.5 px-3 rounded-[14px] text-[14px] font-semibold text-focus-text hover:bg-focus-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+          className="min-h-11 inline-flex items-center gap-1.5 px-3 rounded-[14px] text-[14px] font-semibold text-focus-text hover:bg-focus-raised transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
         >
           <Plus className="w-4 h-4" strokeWidth={2.2} /> New streak
         </button>
       </div>
 
-      {states.length === 0 && (
-        <p className="rounded-[24px] bg-focus-surface px-4 py-3 text-[13px] leading-[18px] text-focus-muted">
-          A streak counts the days in a row something gets done: a task, a chore, or anything you tick yourself, like staying in bed all night.
-        </p>
-      )}
-
       {states.map(({ streak, task, state }) => {
         const owed = state.wins.filter(d => !wins.some(w => w.streak_id === streak.id && w.reached_on === d));
         const manual = !task;
         return (
-          <div key={streak.id} className="flex flex-col gap-sp-3 rounded-[24px] bg-focus-surface px-4 py-3">
+          <div key={streak.id} className="flex flex-col gap-sp-3 rounded-[20px] bg-focus-sunken p-3">
             <div className="flex items-center gap-sp-3">
               <Flame className="w-5 h-5 shrink-0 text-focus-mint" strokeWidth={2} />
               <div className="flex-1 min-w-0">

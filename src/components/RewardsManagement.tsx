@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import StreaksCard from '@/components/StreaksCard';
+import type { useStreaks } from '@/hooks/useStreaks';
+import type { Task } from '@/hooks/useTasks';
 import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -35,9 +38,12 @@ interface RewardsManagementProps {
   onAdjustCoins?: (delta: number) => Promise<unknown>;
   /** When given, renders the "<Child>'s Rewards" heading with a close button. */
   onClose?: () => void;
+  /** The child's streaks and tasks: with both, the Streaks section shows under the rewards. */
+  streaks?: ReturnType<typeof useStreaks>;
+  tasks?: Task[];
 }
 
-const RewardsManagement = ({ child, onAdjustCoins, onClose }: RewardsManagementProps) => {
+const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: RewardsManagementProps) => {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingReward, setEditingReward] = useState<Reward | null>(null);
   // Purchase request id currently being approved/denied — blocks double-taps
@@ -328,6 +334,11 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose }: RewardsManagementP
           </div>
         );
       })}
+
+      {/* Streaks: days in a row; the stars at the goal are given here, by the grown-up */}
+      {streaks && tasks && onAdjustCoins && (
+        <StreaksCard child={child} tasks={tasks} streaks={streaks} onGiveStars={onAdjustCoins} />
+      )}
 
       {/* Available | Redeemed */}
       <div role="tablist" aria-label="Rewards" className="grid grid-cols-2 gap-2">

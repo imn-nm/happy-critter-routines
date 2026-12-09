@@ -327,7 +327,7 @@ export const moreTimeByTask = (adds: TimeAdd[], today: string) => {
 };
 
 /**
- * "More time" from a grown-up: the task runs that much longer today, and the
+ * "More time" from a grown-up (any row but Bedtime): the task runs that much longer today, and the
  * minutes after its usual end are kept clear the way given free time is.
  * What would have started in them moves to after (a meal or set-time task
  * too), the movable tasks behind move later only as far as they must, and
@@ -338,7 +338,7 @@ export function applyMoreTime<T extends TaskRow>(schedule: T[], adds: Map<string
   if (!adds.size) return schedule;
   const rows = schedule.map(r => ({ ...r }));
   const bedtime = bedtimeOf(rows);
-  const targets = rows.filter(r => timed(r) && adds.has(r.id) && !r.isCompleted && !staysPut(r))
+  const targets = rows.filter(r => timed(r) && adds.has(r.id) && !r.isCompleted && r.name !== 'Bedtime')
     .sort((a, b) => toMin(a.scheduled_time) - toMin(b.scheduled_time));
   if (!targets.length) return schedule;
   for (const t of targets) {

@@ -10,7 +10,7 @@ import { useTasks } from '@/hooks/useTasks';
 import { useHolidays } from '@/hooks/useHolidays';
 import { useCompletions } from '@/hooks/useCompletions';
 import { useTaskSessions } from '@/hooks/useTaskSessions';
-import { minuteOfDay } from '@/utils/liveDay';
+import { minuteOfDay, moreTimeByTask } from '@/utils/liveDay';
 import { Child } from '@/hooks/useChildren';
 import { useToast } from '@/hooks/use-toast';
 import { getSystemTaskScheduleForDay, isSystemTaskName, systemRowAddedOn } from '@/utils/systemTasks';
@@ -49,6 +49,8 @@ import { motion } from "motion/react";
 import { springs } from "@/lib/motion";
 import ParentNoteDialog from '@/components/ParentNoteDialog';
 import { repeatEnded } from '@/utils/repeatEnds';
+import { useMoreTime } from '@/hooks/useMoreTime';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 // ── Drag sensors ──────────────────────────────────────────────
 // Mouse and touch get separate sensors: the old PointerSensor also caught
@@ -173,6 +175,11 @@ interface SortableTimelineEventProps {
   isPast?: boolean;
   /** Minutes of the day that have gone by (today), or the whole day for past days: no drop slots there. */
   pastUntil?: number;
+  /** Minutes a grown-up added to this task today. */
+  addedMinutes?: number;
+  /** Today, for a task that isn't over: the + at the row's end adds minutes to it (and takes them back). */
+  onAddTime?: (taskId: string, minutes: number) => void;
+  onTakeBackTime?: (taskId: string) => void;
 }
 
 // Individual droppable 15-min slot within a gap
@@ -283,7 +290,7 @@ const formatRange = (timeStr: string, duration: number, withSuffix = false) => {
   return `${a.clock} – ${b.clock}`;
 };
 
-const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleCompletion, onGiveStars, onAddTask, isActive = false, isToday = false, selectedDay, isDraggingAny = false, highlightMinute = null, highlightDuration = 0, isPast = false, pastUntil = -1 }: SortableTimelineEventProps) => {
+const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleCompletion, onGiveStars, onAddTask, isActive = false, isToday = false, selectedDay, isDraggingAny = false, highlightMinute = null, highlightDuration = 0, isPast = false, pastUntil = -1, addedMinutes = 0, onAddTime, onTakeBackTime }: SortableTimelineEventProps) => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   // Keep fixed-time tasks, system rows, completed tasks and tasks whose
   // time has already come in place (what's behind us can't be moved).
@@ -581,6 +588,7 @@ const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleComple
           else if (event.coins != null && event.coins > 0) metaParts.push(`${event.coins} star${event.coins === 1 ? '' : 's'}`);
           if (isDoneLate) metaParts.push('Done Late');
           if (event.startNote) metaParts.push(event.startNote);
+          if (addedMinutes > 0) metaParts.push(`+${addedMinutes} min today`);
 
           const chipClass = "shrink-0 px-2 py-[3px] rounded-pill text-[12px] leading-4 font-semibold whitespace-nowrap";
           const rowActionClass =
@@ -731,6 +739,35 @@ const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleComple
 
                 {/* Action edge — Give ★ / done check (undo) / Mark Done */}
                 {actionButton}
+
+                {/* More time: a quick + for this task, today only (utils/liveDay applyMoreTime) */}
+                {onAddTime && event.task && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        aria-label={`Add time to ${event.name}`}
+                        className="tap-target shrink-0 size-8 inline-flex items-center justify-center rounded-full bg-focus-raised text-focus-text hover:bg-focus-raised/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+                      >
+                        <Plus className="w-4 h-4" strokeWidth={2.4} />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                      {[5, 10, 15].map(m => (
+                        <DropdownMenuItem key={m} onSelect={() => onAddTime(event.task!.id, m)}>
+                          +{m} min
+                        </DropdownMenuItem>
+                      ))}
+                      {addedMinutes > 0 && onTakeBackTime && (
+                        <DropdownMenuItem onSelect={() => onTakeBackTime(event.task!.id)}>
+                          Take back +{addedMinutes} min
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
 
                 {/* Drag handle — always rightmost. */}
                 {isDraggable && !event.isCompleted && (
@@ -915,6 +952,27 @@ const TimelineScheduleView = ({
   const { holidays, isHoliday } = useHolidays(child.id);
   const { completions, toggleCompletion, giveStars } = useCompletions(child.id);
   const { sessions } = useTaskSessions(child.id);
+  // Minutes added to today's tasks from the + on a row.
+  const { adds: timeAdds, add: addTime, takeBack: takeBackTime } = useMoreTime(child.id);
+  const addedToday = moreTimeByTask(timeAdds, getPSTDateString());
+  const handleAddTime = async (taskId: string, minutes: number) => {
+    try {
+      await addTime(taskId, minutes);
+      toast({ title: `${minutes} more minutes today`, description: 'What comes after moves later. School, events and bedtime stay where they are.' });
+    } catch (e) {
+      console.error(e);
+      toast({ title: "Couldn't add the time", description: 'Try again.', variant: 'destructive' });
+    }
+  };
+  const handleTakeBackTime = async (taskId: string) => {
+    try {
+      await takeBackTime(taskId);
+      toast({ title: 'Back to its usual length' });
+    } catch (e) {
+      console.error(e);
+      toast({ title: "Couldn't take it back", description: 'Try again.', variant: 'destructive' });
+    }
+  };
   const { toast } = useToast();
   // Today only: has the child pressed Start on it yet?
   const startNoteFor = (task: { id: string; name?: string; needs_start?: boolean }, time: string, done: boolean) => {
@@ -2019,6 +2077,11 @@ const TimelineScheduleView = ({
                               // A float whose provisional slot has gone can still be moved to later today
                               isPast={dayHasPassed || (isPSTToday(selectedDay) && startOfEvent(event) <= nowMinutes && (event.pinned ?? !!event.task?.scheduled_time))}
                               pastUntil={pastUntil}
+                              addedMinutes={event.task ? addedToday.get(event.task.id) ?? 0 : 0}
+                              // today, on a task that isn't over (nothing comes after Bedtime to make room)
+                              onAddTime={isPSTToday(selectedDay) && !dayHasPassed && event.type !== 'gap' && !event.isCompleted && event.name !== 'Bedtime'
+                                && startOfEvent(event) + (event.duration ?? 0) > nowMinutes ? handleAddTime : undefined}
+                              onTakeBackTime={handleTakeBackTime}
                             />
                           </div>
 
