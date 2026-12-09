@@ -161,9 +161,10 @@ function runShot(shot) {
       measured.push(`${(s.label || shot.name).padEnd(34)} ${(Number(process.hrtime.bigint() - t0) / 1e6 / s.redraw).toFixed(2).padStart(6)} ms a full screen`);
     }
     if (s.advance) simMs += s.advance * 1000;
-    if (s.button) { ex.sim_button(); run(50); }
+    if (s.button) { ex.sim_button(); run(s.hold ?? 50); if (ex.sim_button_up) ex.sim_button_up(); run(50); }   // { button: true, hold: 1000 }: held that long
+
     if (s.home) { ex.sim_button_home(); run(50); }
-    if (s.single) { ex.sim_button_single(); run(50); }   // a board with one button only
+    if (s.single) { ex.sim_button_single(); run(s.hold ?? 50); if (ex.sim_button_up) ex.sim_button_up(); run(50); }   // a board with one button only
     if (s.tap) { ex.sim_pointer(s.tap[0], s.tap[1], 1); run(60); ex.sim_pointer(s.tap[0], s.tap[1], 0); run(60); }
     if (s.swipe) {
       // { swipe: 'left'|'right', y, from, dist, ms }: a finger moving sideways, sampled every 16 ms

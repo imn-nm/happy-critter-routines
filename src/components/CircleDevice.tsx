@@ -77,6 +77,7 @@ type Exports = {
   sim_free: (p: number) => void;
   sim_pointer: (x: number, y: number, down: number) => void;
   sim_button: () => void;
+  sim_button_up?: () => void;
   sim_motion?: (ax: number, ay: number, az: number) => void;
   sim_day: (p: number, n: number) => void;
   sim_day_failed: (reason: number) => void;
@@ -255,19 +256,30 @@ export default function CircleDevice({ childId, planJson, failed, onEvent, size 
     return [Math.round((e.clientX - r.left) * W / r.width), Math.round((e.clientY - r.top) * W / r.height)] as const;
   };
   const down = useRef(false);
+  // Down and up are separate: a task is finished by HOLDING the button, so the device hears both.
+  const held = useRef(false);
   const press = () => {
+    if (held.current) return;
+    held.current = true;
     unlockSounds();
     setPressed(true);
-    window.setTimeout(() => setPressed(false), 140);
     exRef.current?.sim_button();
+  };
+  const release = () => {
+    if (!held.current) return;
+    held.current = false;
+    setPressed(false);
+    exRef.current?.sim_button_up?.();
   };
   useEffect(() => {
     if (!keyboard) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.code === "Space" || e.code === "Enter") && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(document.activeElement?.tagName ?? "")) { e.preventDefault(); press(); }
     };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.code === "Space" || e.code === "Enter") release(); };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKeyUp);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKeyUp); };
   }, [keyboard]);
 
   const screen = size * 466 / 600;
@@ -279,7 +291,9 @@ export default function CircleDevice({ childId, planJson, failed, onEvent, size 
       <button
         type="button"
         aria-label="MyToki button"
-        onClick={press}
+        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); press(); }}
+        onPointerUp={release}
+        onPointerCancel={release}
         className="absolute rounded-full"
         style={{
           width: size * 0.15, height: size * 0.085,

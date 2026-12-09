@@ -356,12 +356,23 @@
     canvas.addEventListener('pointercancel', up);
 
     // the button
+    // down and up are separate: a task is finished by HOLDING the button, so the device must hear both
+    let checkDown = false;
     const press = () => {
+      if (checkDown) return;
+      checkDown = true;
       $('device').classList.add('pressed');
-      setTimeout(() => $('device').classList.remove('pressed'), 140);
       ex.sim_button();
     };
-    $('hwButton').addEventListener('click', press);
+    const release = () => {
+      if (!checkDown) return;
+      checkDown = false;
+      $('device').classList.remove('pressed');
+      if (ex.sim_button_up) ex.sim_button_up();
+    };
+    $('hwButton').addEventListener('pointerdown', (e) => { $('hwButton').setPointerCapture(e.pointerId); press(); });
+    $('hwButton').addEventListener('pointerup', release);
+    $('hwButton').addEventListener('pointercancel', release);
     // the Home button (1 o'clock): back to the Home screen from anywhere
     const pressHome = () => {
       $('device').classList.add('pressed-home');
@@ -374,6 +385,7 @@
       if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); press(); }
       else if (e.code === 'KeyH' || e.code === 'Escape') { e.preventDefault(); pressHome(); }
     });
+    window.addEventListener('keyup', (e) => { if (e.code === 'Space' || e.code === 'Enter') release(); });
 
     // the accelerometer: the tilt pad (or the arrow keys), Shake and Knock, pushed at 50 Hz
     const motion = { tx: 0, ty: 0, shakeUntil: 0, knock: 0, keys: {} };

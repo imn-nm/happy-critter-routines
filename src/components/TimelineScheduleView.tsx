@@ -594,7 +594,10 @@ const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleComple
           ) : isOverdueImportant && !event.isCompleted ? (
             <span className={cn(chipClass, "bg-focus-coral/20 text-focus-coral")}>Overdue</span>
           ) : event.isCompleted ? null : mustFinish ? (
-            <span className={cn(chipClass, "bg-focus-lime/20 text-focus-lime")}>Press Done</span>
+            // The kind of task, as the add-task form names it ("Needs to" / "Wants to"). It read
+            // "Press Done" in lime, which looked like a button; tapping it opened the row instead
+            // (2026-12-08). The real button is "Mark Done", at the row's end once its time has come.
+            <span className={cn(chipClass, "bg-focus-raised text-focus-text")}>Needs to</span>
           ) : canShrink ? (
             <span className={cn(chipClass, "bg-focus-mint/20 text-focus-mint")}>Wants to</span>
           ) : null;

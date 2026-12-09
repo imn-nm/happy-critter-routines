@@ -64,7 +64,7 @@ static volatile bool wifi_up;
 static QueueHandle_t net_q, sound_q, input_q;
 
 typedef struct { int kind; char *json; } net_msg_t; /* kind 0: fetch the plan, 1: send */
-typedef struct { int kind; float x, y, z; } input_t; /* kind 0: the check button, 1: a motion sample, 2: the Home button, 3: the only button */
+typedef struct { int kind; float x, y, z; } input_t; /* kind 0: the check button, 1: a motion sample, 2: the Home button, 3: the only button, 4: a button let go */
 
 /* ================================================================ app lock helpers */
 static void with_lock_day(const char *json, size_t len)
@@ -779,6 +779,7 @@ static void button_task(void *arg)
         gpio_config(&io);
     }
     int last[2] = { 1, 1 }, stable[2] = { 0, 0 };
+    bool down[2] = { false, false };
 #ifdef CONFIG_MYTOKI_CHECK_PWR_KEY
     int look = 0;
 #endif
@@ -787,9 +788,16 @@ static void button_task(void *arg)
             if (pins[k] < 0) continue;
             int v = gpio_get_level((gpio_num_t)pins[k]);
             if (v != last[k]) { stable[k] = 0; last[k] = v; }
-            else if (++stable[k] == (screen_dark ? 1 : 3) && v == 0) { /* pressed for 30 ms (dark: two looks, 50 ms apart) */
-                input_t in = { .kind = KIND[k] };
-                xQueueSend(input_q, &in, 0);
+            else if (++stable[k] == (screen_dark ? 1 : 3)) {
+                if (v == 0) { /* pressed for 30 ms (dark: two looks, 50 ms apart) */
+                    input_t in = { .kind = KIND[k] };
+                    xQueueSend(input_q, &in, 0);
+                    down[k] = true;
+                } else if (down[k]) { /* and let go again: a task is finished by holding the button */
+                    input_t in = { .kind = 4 };
+                    xQueueSend(input_q, &in, 0);
+                    down[k] = false;
+                }
             }
         }
 #ifdef CONFIG_MYTOKI_CHECK_PWR_KEY
@@ -1162,6 +1170,7 @@ static void input_timer(lv_timer_t *t)
         if (in.kind == 0) mytoki_button();
         else if (in.kind == 2) mytoki_button_home();
         else if (in.kind == 3) mytoki_button_single();
+        else if (in.kind == 4) mytoki_button_up();
         else mytoki_motion(in.x, in.y, in.z);
     }
 }

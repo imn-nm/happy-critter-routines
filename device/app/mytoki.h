@@ -13,6 +13,8 @@ void mytoki_start(void);
  * step, finishes or starts a task, says I'm up, ticks the chore on the line, answers "Press to go on".
  * It never leaves a screen. */
 void mytoki_button(void);
+/* The button (either one) came up again: a task is finished by holding it, so the app must know. */
+void mytoki_button_up(void);
 /* The Home button (1 o'clock): back to the Home screen from anywhere (another page, a sheet, a
  * message, Playtime, a game). It never ticks anything and never stops the alarm. */
 void mytoki_button_home(void);

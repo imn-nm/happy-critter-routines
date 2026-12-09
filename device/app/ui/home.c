@@ -890,7 +890,8 @@ void home_render(const home_view_t *v)
             lime_card_set(&h.card, "listchecks", n, CARD_END_NONE);
         }
         lv_obj_update_layout(h.card.root);
-        lv_obj_align(h.card.root, LV_ALIGN_TOP_MID, 0, (v->card != CARDPOS_NONE && v->card_end == CARD_END_BUTTON ? NOTE_BUTTON_Y : NOTE_Y) - (v->picture ? 5 : 0));   /* the younger child's is taller: clear of the hill */
+        lv_obj_align(h.card.root, LV_ALIGN_TOP_MID, 0, (v->mid == MID_OVERDUE && v->picture ? 288   /* between the worm and its sentence, which starts higher for the younger child */
+                     : (v->card != CARDPOS_NONE && v->card_end == CARD_END_BUTTON ? NOTE_BUTTON_Y : NOTE_Y) - (v->picture ? 5 : 0)));   /* the younger child's is taller: clear of the hill */
     }
 
     /* ---- Biscuit's words: beside his head, under whatever the header shows ---- */

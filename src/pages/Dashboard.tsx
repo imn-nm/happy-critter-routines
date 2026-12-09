@@ -24,7 +24,8 @@ import { motion } from "motion/react";
 import { format, parse, addDays, startOfDay } from "date-fns";
 import { getPSTDate } from "@/utils/pstDate";
 import { isRestDate } from "@/utils/restDays";
-import { tasksOnDate } from "@/utils/startClash";
+import { buildTodaysSchedule } from "@/utils/todaysSchedule";
+import type { Holiday } from "@/hooks/useHolidays";
 import { isSystemTaskName } from "@/utils/systemTasks";
 import StarBadge from "@/components/StarBadge";
 import { prepMinutes } from "@/utils/eventWindow";
@@ -47,6 +48,9 @@ const Dashboard = () => {
   const { user } = useAuth();
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [tasksPending, setTasksPending] = useState(true);
+  // Today's finished tasks and the days off: the day's plan needs both (see childNowNext).
+  const [doneToday, setDoneToday] = useState<{ task_id: string; child_id: string }[]>([]);
+  const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [showAlerts, setShowAlerts] = useState(false);
   const alertCount = useAlertCount();
 
@@ -107,6 +111,10 @@ const Dashboard = () => {
         setAllTasks((data || []) as Task[]);
         setTasksPending(false);
       });
+    supabase.from("task_completions").select("task_id, child_id").in("child_id", ids).eq("date", format(getPSTDate(), "yyyy-MM-dd"))
+      .then(({ data }) => setDoneToday(data || []));
+    supabase.from("holidays").select("*").in("child_id", ids)
+      .then(({ data }) => setHolidays((data || []) as Holiday[]));
   }, [children]);
 
 
@@ -121,10 +129,21 @@ const Dashboard = () => {
         out[child.id] = { now: "Rest day" };
         continue;
       }
-      // Today's real times: one-day changes, skipped days and the built-in
-      // rows' per-day times all count (they used to be ignored here).
-      const tasks = tasksOnDate(allTasks.filter(t => t.child_id === child.id), todayStr, child)
-        .sort((a, b) => a.scheduled_time.localeCompare(b.scheduled_time));
+      // The day as the day page and the MyToki plan it (buildTodaysSchedule): tasks that float
+      // get their place, one-day changes and days off count, and what is done is out of the
+      // way. Reading the tasks' own start times missed every floating task: "Nothing
+      // scheduled" in the middle of Ayat Homework, and Next skipping Shower (2026-12-08).
+      const childHolidays = holidays.filter(h => h.child_id === child.id);
+      const todaysHoliday = childHolidays.find(h => todayStr >= h.date && todayStr <= (h.end_date || h.date));
+      const tasks = buildTodaysSchedule({
+        tasksWithCompletion: allTasks.filter(t => t.child_id === child.id)
+          .map(t => ({ ...t, isCompleted: doneToday.some(c => c.task_id === t.id) })),
+        child,
+        holidays: childHolidays,
+        todaysHoliday,
+      })
+        .filter(t => t.scheduled_time && !t.isCompleted)
+        .sort((a, b) => a.scheduled_time!.localeCompare(b.scheduled_time!));
 
       const nowMinutes = now.getHours() * 60 + now.getMinutes();
       const current = [...tasks].reverse().find(t => {
@@ -149,7 +168,7 @@ const Dashboard = () => {
       out[child.id] = { now: current?.name ?? (gettingReady ? `Getting ready for ${next!.name}` : undefined), next: fmt(next) };
     }
     return out;
-  }, [allTasks, children]);
+  }, [allTasks, children, doneToday, holidays, now]);
 
   // Parent-only appointments (teacher conference, doctor visit) within the
   // same 14-day window the task-derived events use.

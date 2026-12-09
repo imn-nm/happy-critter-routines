@@ -1160,7 +1160,11 @@ static void younger_view(home_view_t *v)
     v->clock_line[0] = 0;
     v->title_big = true;
     v->late_chip = false;
-    if (v->below == BELOW_TIME || v->below == BELOW_STATUS || v->below == BELOW_FREE) { v->status[0] = 0; v->below = BELOW_TEXT; }
+    /* no minutes for the younger child, the ring shows them; except in free time, where "25 min left"
+     * stays as the older child has it (user, 2026-12-08: "Noora's doesn't show how much free time left") */
+    const bool free_left = app.state == ST_FREE && v->below == BELOW_TIME;
+    if (!free_left && (v->below == BELOW_TIME || v->below == BELOW_STATUS || v->below == BELOW_FREE)) { v->status[0] = 0; v->below = BELOW_TEXT; }
+    if (free_left) { v->sky[0] = 0; v->title_big = false; }   /* the pill has the kite in it: no second one over it; and it sits at the top, as the older child's (Big puts it at the foot, under the games button) */
     /* the room in its 438 circle wherever the timer runs (the snooze keeps its faded bedroom) */
     if (v->timer_show && (v->graphic == GRAPHIC_FULL || v->graphic == GRAPHIC_FADED) && app.state != ST_SNOOZE) v->graphic = GRAPHIC_INSET;
     switch (v->mid) {
@@ -1424,6 +1428,9 @@ static void build_view(home_view_t *v)
         }
         button_note(v, "timer", "Press to start");
         next_from(v, -1);
+        /* with the worm on, its sentence takes the foot, as when a task runs late: Next in the drawer
+         * lay over it and nothing said what was being eaten (user, 2026-12-08) */
+        if (v->mid == MID_OVERDUE) { v->bottom = BOTTOM_NONE; v->dots = false; v->sides = false; }
         break;
     }
     case ST_EVENT_PREP:
@@ -2476,6 +2483,96 @@ void mytoki_button_single(void)
     else mytoki_button();
 }
 
+/* ---------------------------------------------------------------- hold to finish */
+/* A task is finished by HOLDING the button, not by a press: one quick press, meant as "Home" or
+ * made by accident, used to end it (user, 2026-12-08: "how come Amira accidentally keeps checking
+ * Ayat off? She's not done yet"; her board has one button, which is "I did it" on Home). A press
+ * shows "Hold to finish" with a ring that fills in HOLD_MS while the button stays down; let go
+ * early and nothing happens, the words stay a moment. Starting a task, ticking a step or a chore
+ * and answering a message stay a single press: none of those ends anything. */
+#define HOLD_MS 800
+#define HOLD_HINT_MS 1600
+static struct { lv_obj_t *pill, *arc; lv_timer_t *away; int task; bool passed; } hold;
+
+static void hold_arc(void *obj, int32_t v) { lv_arc_set_value(obj, v); }
+
+static void hold_drop(void)
+{
+    if (hold.away) { lv_timer_delete(hold.away); hold.away = NULL; }
+    if (hold.pill) { lv_anim_delete(hold.arc, hold_arc); lv_obj_delete(hold.pill); hold.pill = hold.arc = NULL; }
+}
+
+static void hold_away(lv_timer_t *t) { (void)t; hold.away = NULL; hold_drop(); }
+
+static void hold_full(lv_anim_t *a)
+{
+    (void)a;
+    int f = hold.task;
+    hold_drop();
+    if (app.state != ST_TASK || app.focus != f) return;   /* the task went by itself meanwhile */
+    hold.passed = true;
+    mytoki_button();
+    hold.passed = false;
+}
+
+static void hold_begin(int task)
+{
+    hold_drop();
+    hold.task = task;
+    /* a black pill low on the screen: the ring filling round a tick, and the words */
+    hold.pill = ui_box(lv_layer_top());
+    lv_obj_set_size(hold.pill, 250, 64);
+    lv_obj_align(hold.pill, LV_ALIGN_TOP_MID, 0, 292);
+    ui_style_card(hold.pill, 0x000000, LV_RADIUS_CIRCLE, C_HILL_LINE, LV_OPA_COVER);
+    lv_obj_set_style_border_width(hold.pill, 2, 0);
+    hold.arc = lv_arc_create(hold.pill);
+    lv_obj_set_size(hold.arc, 44, 44);
+    lv_obj_align(hold.arc, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_remove_flag(hold.arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_style(hold.arc, NULL, LV_PART_KNOB);
+    lv_arc_set_rotation(hold.arc, 270);
+    lv_arc_set_bg_angles(hold.arc, 0, 360);
+    lv_arc_set_range(hold.arc, 0, 100);
+    lv_obj_set_style_arc_width(hold.arc, 5, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(hold.arc, 5, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(hold.arc, COL(C_CHIP), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(hold.arc, COL(C_ACTION), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(hold.arc, true, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(hold.arc, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(hold.arc, 0, 0);
+    lv_arc_set_value(hold.arc, 0);
+    lv_obj_center(ui_icon(hold.arc, "check", 20, C_ACTION));
+    lv_obj_t *l = ui_label(hold.pill, F_LABEL, C_TEXT, "Hold to finish");
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 66, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, hold.arc);
+    lv_anim_set_exec_cb(&a, hold_arc);
+    lv_anim_set_values(&a, 0, 100);
+    lv_anim_set_duration(&a, HOLD_MS);
+    lv_anim_set_completed_cb(&a, hold_full);
+    lv_anim_start(&a);
+    hal_play(HAL_SOUND_TICK);
+}
+
+/* The button came up. Before the ring was full: nothing is finished; the words stay a moment so the
+ * child reads what to do. */
+void mytoki_button_up(void)
+{
+    if (!hold.pill || hold.away) return;
+    lv_anim_delete(hold.arc, hold_arc);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, hold.arc);
+    lv_anim_set_exec_cb(&a, hold_arc);
+    lv_anim_set_values(&a, lv_arc_get_value(hold.arc), 0);
+    lv_anim_set_duration(&a, 180);
+    lv_anim_start(&a);
+    hold.away = lv_timer_create(hold_away, HOLD_HINT_MS, NULL);
+    lv_timer_set_repeat_count(hold.away, 1);
+    lv_timer_set_auto_delete(hold.away, false);
+}
+
 /* The check button: "I did it", for what is in front of the child. It never leaves a screen. */
 void mytoki_button(void)
 {
@@ -2504,6 +2601,7 @@ void mytoki_button(void)
             set_step(f, steps_for_button(f), true);
             break;
         }
+        if (!hold.passed) { hold_begin(f); break; }   /* finishing takes a hold, not a press */
         app.steps_peek = -1;
         app.auto_next = -1;   /* pressed in the moment before it would have moved on by itself */
         /* finished: Biscuit cheers for 3 seconds, then it's marked done. Done early with a next task

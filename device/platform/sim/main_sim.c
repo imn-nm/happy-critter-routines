@@ -184,6 +184,7 @@ EXPORT(sim_pointer) void sim_pointer(int32_t x, int32_t y, int32_t down)
 
 EXPORT(sim_celebrate) void sim_celebrate(int32_t kind) { home_celebrate((home_fx_t)kind); }   /* a celebration on Home, to film it (fxtour.mjs) */
 EXPORT(sim_button) void sim_button(void) { mytoki_button(); }             /* the check button, 11 o'clock */
+EXPORT(sim_button_up) void sim_button_up(void) { mytoki_button_up(); }       /* any button let go: a task is finished by holding */
 EXPORT(sim_button_single) void sim_button_single(void) { mytoki_button_single(); }   /* a one-button board, for tests */
 EXPORT(sim_button_home) void sim_button_home(void) { mytoki_button_home(); }   /* the Home button, 1 o'clock */
 
