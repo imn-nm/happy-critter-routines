@@ -522,6 +522,7 @@ const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleComple
                   + Add
                 </span>
               </div>
+              {isToday && <span className="w-8 shrink-0" aria-hidden />}
             </div>
           )}
         </div>
@@ -740,35 +741,6 @@ const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleComple
                 {/* Action edge — Give ★ / done check (undo) / Mark Done */}
                 {actionButton}
 
-                {/* More time: a quick + for this task, today only (utils/liveDay applyMoreTime) */}
-                {onAddTime && event.task && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        type="button"
-                        onClick={(e) => e.stopPropagation()}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        aria-label={`Add time to ${event.name}`}
-                        className="tap-target shrink-0 size-8 inline-flex items-center justify-center rounded-full bg-focus-raised text-focus-text hover:bg-focus-raised/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
-                      >
-                        <Plus className="w-4 h-4" strokeWidth={2.4} />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-                      {[5, 10, 15].map(m => (
-                        <DropdownMenuItem key={m} onSelect={() => onAddTime(event.task!.id, m)}>
-                          +{m} min
-                        </DropdownMenuItem>
-                      ))}
-                      {addedMinutes > 0 && onTakeBackTime && (
-                        <DropdownMenuItem onSelect={() => onTakeBackTime(event.task!.id)}>
-                          Take back +{addedMinutes} min
-                        </DropdownMenuItem>
-                      )}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-
                 {/* Drag handle — always rightmost. */}
                 {isDraggable && !event.isCompleted && (
                   <div
@@ -790,6 +762,36 @@ const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleComple
                   </div>
                 )}
               </div>
+
+              {/* More time: a quick + beside the tile, today only (utils/liveDay applyMoreTime). Every
+                  row keeps the column today, so the tiles line up. */}
+              {isToday && (onAddTime && event.task ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      aria-label={`Add time to ${event.name}`}
+                      className="tap-target shrink-0 size-8 inline-flex items-center justify-center rounded-full bg-focus-surface text-focus-text hover:bg-focus-raised transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+                    >
+                      <Plus className="w-4 h-4" strokeWidth={2.4} />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                    {[5, 10, 15].map(m => (
+                      <DropdownMenuItem key={m} onSelect={() => onAddTime(event.task!.id, m)}>
+                        +{m} min
+                      </DropdownMenuItem>
+                    ))}
+                    {addedMinutes > 0 && onTakeBackTime && (
+                      <DropdownMenuItem onSelect={() => onTakeBackTime(event.task!.id)}>
+                        Take back +{addedMinutes} min
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : <span className="w-8 shrink-0" aria-hidden />)}
             </motion.div>
           );
         })()
@@ -2022,7 +2024,7 @@ const TimelineScheduleView = ({
                       return (
                         <Fragment key={event.id}>
                         {showNowAbove && (
-                          <div ref={nowMarkerRef}><NowLine label={nowLabel} /></div>
+                          <div ref={nowMarkerRef} className="pr-[42px]"><NowLine label={nowLabel} /></div>
                         )}
                         {showSectionHeader && (
                           <div className="flex items-center gap-2 pt-2 pb-0.5">
@@ -2055,7 +2057,7 @@ const TimelineScheduleView = ({
                             {nowOverAt != null && (
                               <div
                                 ref={nowMarkerRef}
-                                className="absolute inset-x-0 z-20 -translate-y-1/2 pointer-events-none"
+                                className="absolute left-0 right-[42px] z-20 -translate-y-1/2 pointer-events-none"
                                 style={{ top: `${nowOverAt * 100}%` }}
                               >
                                 <NowLine overCard label={nowLabel} />
@@ -2098,7 +2100,7 @@ const TimelineScheduleView = ({
                           )}
                         </div>
                         {showNowBelow && (
-                          <div ref={nowMarkerRef}><NowLine label={nowLabel} /></div>
+                          <div ref={nowMarkerRef} className="pr-[42px]"><NowLine label={nowLabel} /></div>
                         )}
                         </Fragment>
                       );
