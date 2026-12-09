@@ -147,6 +147,12 @@ function runShot(shot) {
       const px = (ex.sim_drawn_px() - px0) >>> 0;
       measured.push(`${(s.label || shot.name).padEnd(34)} ${(px / (W * H) / sec).toFixed(2).padStart(6)} screens/s  ${(frames / sec).toFixed(1).padStart(5)} draws/s  ${(px / Math.max(1, frames) / (W * H) * 100).toFixed(0).padStart(3)}% of the screen each  ${(cpu / sec).toFixed(1).padStart(6)} ms/s`);
     }
+    if (s.dirty) {   // { "dirty": 1000, "label": "x" }: the box round everything drawn in that time
+      ex.sim_clear_dirty(); run(s.dirty);
+      const d = new Int32Array(ex.memory.buffer, ex.sim_dirty(), 4);
+      measured.push(`${(s.label || shot.name).padEnd(34)} drawn within x ${d[0]}..${d[2]}, y ${d[1]}..${d[3]}`);
+      if (ex.sim_areas) { const n = ex.sim_nareas(), ar = new Int32Array(ex.memory.buffer, ex.sim_areas(), n * 4); const out = []; for (let i = 0; i < n; i++) out.push(`[${ar[i*4]},${ar[i*4+1]} ${ar[i*4+2]},${ar[i*4+3]}]`); measured.push('    pieces: ' + out.join(' ')); }
+    }
     if (s.hide) withString(s.hide[0], (p) => ex.sim_hide(p, s.hide[1] ? 1 : 0));   // { "hide": ["s.0.1.15", 1] }: as the board's bench
     if (s.redraw) {   // { "redraw": 40, "label": "home" }: the whole screen drawn 40 times, timed
       ex.sim_redraw(5);

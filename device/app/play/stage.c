@@ -180,6 +180,12 @@ void stage_pose(stage_t *s, const pose_t *p, int clip_below)
     draw_grid(s, pose_tmp, p->x, p->y, p->sx ? p->sx : 1, p->sy ? p->sy : 1, clip_below);
 }
 
+void stage_pose_bare(stage_t *s, const pose_t *p, int clip_below)
+{
+    stage_pose_cells(p->pose, pose_tmp, false);
+    draw_grid(s, pose_tmp, p->x, p->y, p->sx ? p->sx : 1, p->sy ? p->sy : 1, clip_below);
+}
+
 void stage_pose_grid(stage_t *s, const uint8_t *grid, int x, int y) { draw_grid(s, grid, x, y, 1, 1, -1); }
 
 led_rect_t stage_render(const stage_t *s, uint16_t *buf, led_cache_t *cache)

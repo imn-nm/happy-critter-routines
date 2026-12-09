@@ -1787,7 +1787,9 @@ static void on_draw(lv_event_t *e)
     origin();
     /* the field (Figma "Field", a navy disc the size of the display): square, so each small redraw
      * doesn't work out a 233 px round corner; the corners are off the round screen anyway */
-    box(0, 0, SCREEN_W, SCREEN_H, C_HILL, 0, LV_OPA_COVER, 0, 0);
+    /* black, not the dark purple it was (user, 2026-12-08: "for all game screens, change the bg to
+     * black wherever it's dark purple") */
+    box(0, 0, SCREEN_W, SCREEN_H, 0x000000, 0, LV_OPA_COVER, 0, 0);
     switch (cl.id) {
     case CL_TRAIL: tr_draw(); break;
     case CL_MAZE: mz_draw(); break;

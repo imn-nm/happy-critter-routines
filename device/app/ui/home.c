@@ -801,7 +801,10 @@ void home_render(const home_view_t *v)
     }
     ui_reveal(h.wheel, v->mid == MID_WHEEL, 16);
     /* room for the wheel: the time left a little higher, the button a little lower */
-    lv_obj_set_style_translate_y(h.hdr.root, v->mid == MID_WHEEL ? -22 : 0, 0);
+    /* only when it changes: set again on every tick (four a second) it had the header drawn again each
+     * time, and whatever lay over it too: the games, the games' menu (2026-12-08) */
+    if (lv_obj_get_style_translate_y(h.hdr.root, 0) != (v->mid == MID_WHEEL ? -22 : 0))
+        lv_obj_set_style_translate_y(h.hdr.root, v->mid == MID_WHEEL ? -22 : 0, 0);
     drawer_set_home_dy(v->mid == MID_WHEEL ? 12 : 0);
     wheel_set_pictures(h.wheel, v->picture);
     ui_reveal(h.steps.list, v->mid == MID_STEPS, 16);

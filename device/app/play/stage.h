@@ -42,6 +42,8 @@ typedef struct { pet_pose_id_t pose; float sx, sy; int x, y; } pose_t;
 void stage_pose(stage_t *s, const pose_t *p, int clip_below);   /* clip_below: rows >= this hidden (-1: none) */
 /* A pose as a cell grid you can change (Bath time paints mud, soap and wet fur on it).
  * Grid is PET_CROP_W x PET_CROP_H with the pose's (0,0) at (PET_POSE_O, PET_POSE_O). */
+/* The same with nothing on (the bath). */
+void stage_pose_bare(stage_t *s, const pose_t *p, int clip_below);
 void stage_pose_cells(pet_pose_id_t pose, uint8_t *grid, bool dressed);
 void stage_pose_grid(stage_t *s, const uint8_t *grid, int x, int y);
 

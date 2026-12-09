@@ -704,11 +704,14 @@ static void open_menu(void)
     ui_show(pl.shade_top, false);
     ui_show(pl.shade_low, false);
     set_header(NULL, NULL);
-    /* the circles spring in, one after another; on the way in from Home they wait for the dip */
+    /* the circles settle into place in a quick wave; on the way in from Home they wait for the dip.
+     * They sprang in, each growing from small and fading in: ten scaled, see-through layers at once,
+     * about 25 whole screens drawn a second, which the board can't do ("choppy and lags a lot"; user,
+     * 2026-12-08). A short slide costs a tenth of that and needs no layers. */
     uint32_t wait = pl.timer_obj ? 0 : 150, k = 0, n = lv_obj_get_child_count(pl.menu);
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t *c = lv_obj_get_child(pl.menu, (int32_t)i);
-        if (!lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) fx_spring(c, wait + 30 * k++);
+        if (!lv_obj_has_flag(c, LV_OBJ_FLAG_HIDDEN)) fx_slide(c, 14, wait + 18 * k++);
     }
 }
 
@@ -848,9 +851,13 @@ void play_set_time_left(int32_t s)
     if (s <= 0) { see_you_later(); return; }
     /* Figma Playtime · Games: "19 min to play" */
     int m = (int)((s + 59) / 60);
+    char was[sizeof pl.left_text];
+    snprintf(was, sizeof was, "%s", pl.left_text);
     if (m >= 60) snprintf(pl.left_text, sizeof pl.left_text, m % 60 ? "%d hr %d min to play" : "%d hr to play", m / 60, m % 60);
     else snprintf(pl.left_text, sizeof pl.left_text, "%d min to play", m);
-    set_header(NULL, NULL);
+    /* the header again only when its words change (a minute has gone): set on every tick, four a
+     * second, it was drawn again each time, in the middle of a game too (2026-12-08) */
+    if (strcmp(was, pl.left_text)) set_header(NULL, NULL);
     /* the rim: what's left of the play time in mint, the whole of it amber under 10 minutes */
     if (s > pl.total) pl.total = s;
     if (pl.timer) {
@@ -901,6 +908,7 @@ void play_open(int32_t seconds_left, const char *next_title, const char *next_ic
     snprintf(pl.next_time, sizeof pl.next_time, "%s", next_time ? next_time : "");
     snprintf(pl.pet, sizeof pl.pet, "%s", pet_name && *pet_name ? pet_name : "Biscuit");
     pl.root = overlay_create();
+    lv_obj_set_style_bg_color(pl.root, lv_color_hex(0x000000), 0);   /* the games' ground is black, not the dark purple of the other screens (user, 2026-12-08) */
     swipe_add(pl.root, on_swipe, NULL);
 
     /* the stage fills the display (Figma "Scene · full display") */

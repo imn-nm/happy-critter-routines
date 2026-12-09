@@ -85,6 +85,7 @@ typedef struct {
     lv_obj_t *sw, *sw_spin, *sw_play;
     lv_obj_t *dots;
     hill_kind_t kind;
+    bool styled;                    /* its styles are set for this kind */
     int page;
 } hill_t;
 /* on_tap fires with HILL_TAP_* as the event's user data cast. */

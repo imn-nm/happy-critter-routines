@@ -792,6 +792,10 @@ static void hill_kind(hill_t *h, hill_kind_t kind)
     ui_show(h->round, kind == HILL_ROUND);
     if (kind != HILL_ROUND) ui_show(h->spin, false);
     ui_show(h->curve, kind == HILL_NEXT || kind == HILL_SWITCH || kind == HILL_NEXT_BUTTON);   /* the round game pad stands on the room */
+    /* its styles only when the kind changes: set again on every tick (four a second) they had the
+     * hill drawn again each time, and whatever lay over it too, a game included (2026-12-08) */
+    if (!fresh && h->styled) return;
+    h->styled = true;
     static const int32_t PAD[] = { 0, 9, 14, 24, 23, 6, 0 };
     lv_obj_set_style_pad_top(h->col, PAD[kind], 0);
     lv_obj_set_style_pad_row(h->col, kind == HILL_NEXT_BUTTON ? 4 : 8, 0);

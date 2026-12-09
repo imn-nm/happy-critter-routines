@@ -64,6 +64,7 @@ bool hal_charging(void) { return js_docked() != 0; }   /* the panel's Docked box
 static uint16_t fb[W * H];
 static uint8_t draw_buf[W * 80 * 2];
 static int32_t dirty[4] = { W, H, -1, -1 }; /* x1, y1, x2, y2 */
+static int32_t areas[24 * 4], nareas;   /* the first pieces drawn since sim_clear_dirty, to see what keeps drawing */
 static uint32_t drawn_px, drawn_strips;   /* how much it has drawn since the start (snap.mjs "measure") */
 
 static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
@@ -73,6 +74,7 @@ static void flush(lv_display_t *d, const lv_area_t *a, uint8_t *px)
     drawn_strips++;
     const uint16_t *src = (const uint16_t *)px;
     for (int32_t y = a->y1; y <= a->y2; y++) memcpy(&fb[y * W + a->x1], &src[(y - a->y1) * w], (size_t)w * 2);
+    if (nareas < 24) { areas[nareas * 4] = a->x1; areas[nareas * 4 + 1] = a->y1; areas[nareas * 4 + 2] = a->x2; areas[nareas * 4 + 3] = a->y2; nareas++; }
     if (a->x1 < dirty[0]) dirty[0] = a->x1;
     if (a->y1 < dirty[1]) dirty[1] = a->y1;
     if (a->x2 > dirty[2]) dirty[2] = a->x2;
@@ -123,7 +125,9 @@ static void touch_read(lv_indev_t *i, lv_indev_data_t *data)
 /* ---- exports for the page ---- */
 EXPORT(sim_fb) uint16_t *sim_fb(void) { return fb; }
 EXPORT(sim_dirty) int32_t *sim_dirty(void) { return dirty; }
-EXPORT(sim_clear_dirty) void sim_clear_dirty(void) { dirty[0] = W; dirty[1] = H; dirty[2] = -1; dirty[3] = -1; }
+EXPORT(sim_areas) int32_t *sim_areas(void) { return areas; }
+EXPORT(sim_nareas) int32_t sim_nareas(void) { return nareas; }
+EXPORT(sim_clear_dirty) void sim_clear_dirty(void) { nareas = 0; dirty[0] = W; dirty[1] = H; dirty[2] = -1; dirty[3] = -1; }
 /* The whole screen drawn again n times, to time how dear a screen is to draw. */
 EXPORT(sim_redraw) void sim_redraw(int32_t n)
 {

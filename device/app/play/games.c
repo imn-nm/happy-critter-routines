@@ -804,7 +804,9 @@ static void bt_draw(stage_t *s)
 {
     stage_clear(s, PET_GAME_BATH);
     const pose_t *a = actor_pose(&actor, &parts);
-    if (a) stage_pose(s, a, -1);
+    /* nothing on in the bath, his little cheers included: they drew him dressed, so his hat and scarf
+     * blinked on as the bath ended (user, 2026-12-08) */
+    if (a) stage_pose_bare(s, a, -1);
     else {
         bool busy = bt.busy > 0, blink = blinking(now, 3600, 0);
         pet_pose_id_t pose;
