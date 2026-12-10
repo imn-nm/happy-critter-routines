@@ -30,7 +30,13 @@ export function iconly(name: IconlyName): LucideIcon {
         {...props}
       >
         {ICONLY_PATHS[name].map((d, i) =>
-          d.startsWith("F") ? <path key={i} d={d.slice(1)} fill={color} /> : <path key={i} d={d} />,
+          d.startsWith("S") ? (
+            <path key={i} d={d.slice(1)} fill={color} stroke="none" />
+          ) : d.startsWith("F") ? (
+            <path key={i} d={d.slice(1)} fill={color} />
+          ) : (
+            <path key={i} d={d} />
+          ),
         )}
       </svg>
     ),

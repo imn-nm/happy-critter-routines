@@ -64,7 +64,7 @@ export const ICON_OPTIONS: { key: string; label: string; Icon: TaskIconComponent
   { key: "medicine", label: "Medicine", Icon: iconly("pills") },
   { key: "heart", label: "Heart", Icon: iconly("heart") },
   { key: "sparkles", label: "Fun", Icon: iconly("sparkles") },
-  { key: "free", label: "Free time", Icon: iconly("kite") },
+  { key: "free", label: "Free time", Icon: iconly("toki-smile") },
   { key: "star", label: "Star", Icon: iconly("star") },
 ];
 

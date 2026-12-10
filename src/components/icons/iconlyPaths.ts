@@ -1,10 +1,16 @@
 // The MyToki icon set: 120 x 120 artboard, round-capped strokes, no fills.
 // Most are exported from the Figma library ("Icons · Iconly Pro"); the ones
 // listed in ICONLY_FROM_LUCIDE are Lucide icons (ISC licence) redrawn on the
-// same artboard to fill gaps. A path that starts with "F" is also filled.
+// same artboard to fill gaps. A path that starts with "F" is also filled;
+// one that starts with "S" is a solid shape with no stroke (the MyToki eyes).
 export const ICONLY_VIEWBOX = "0 0 120 120";
 
 export const ICONLY_PATHS = {
+  "toki-smile": [
+    "SM15 24H45V54H15Z",
+    "SM75 24H105V54H75Z",
+    "M43.5 84C46.5 91.5 52.5 96 60 96C67.5 96 73.5 91.5 76.5 84",
+  ],
   "activity": [
     "M104 59.99H86.4L73.2 99.59L46.8 20.39L33.6 59.99H16",
   ],
