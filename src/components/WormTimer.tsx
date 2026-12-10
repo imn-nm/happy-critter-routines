@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { Gamepad2 } from "lucide-react";
+import { Gamepad2 } from "@/components/icons/Iconly";
 import { cn } from "@/lib/utils";
 import { useMotionPrefs } from "@/lib/motion";
 import "./WormTimer.css";

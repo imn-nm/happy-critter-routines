@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { addDays, format, subDays } from "date-fns";
-import { ArrowLeft, Star, Gift, ListChecks, Check, Minus } from "lucide-react";
+import { Gift, ListChecks, Check, ArrowLeft, Star, Minus } from "@/components/icons/Iconly";
 import { supabase } from "@/integrations/supabase/client";
 import { useChildren } from "@/hooks/useChildren";
 import { isApprovedStatus } from "@/hooks/useRewards";

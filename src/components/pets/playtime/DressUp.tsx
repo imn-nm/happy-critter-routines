@@ -1,5 +1,5 @@
 import { useMemo, useRef } from "react";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw } from "@/components/icons/Iconly";
 import { cn } from "@/lib/utils";
 import { Pix, squash } from "../pixel/pix";
 import { front, side } from "../pixel/cast";

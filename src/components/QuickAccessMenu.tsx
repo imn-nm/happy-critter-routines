@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BarChart3, Bell, CalendarCog, Eye, Shuffle } from "lucide-react";
+import { Bell, Eye, CalendarCog, Shuffle, BarChart3 } from "@/components/icons/Iconly";
 import {
   DropdownMenu,
   DropdownMenuContent,

@@ -4,7 +4,7 @@
  * time moves wake-up too, the way the Daily Routine editor does (breakfast keeps its distance).
  */
 import { useState } from "react";
-import { AlarmClock, AlarmClockOff, BellRing } from "lucide-react";
+import { AlarmClock, BellRing, AlarmClockOff } from "@/components/icons/Iconly";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";

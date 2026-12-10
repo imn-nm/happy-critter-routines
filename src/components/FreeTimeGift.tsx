@@ -4,7 +4,7 @@
  * when, and Stop ends it early.
  */
 import { useState } from "react";
-import { Gift } from "lucide-react";
+import { Gift } from "@/components/icons/Iconly";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useFreeTimeGrants } from "@/hooks/useFreeTimeGrants";

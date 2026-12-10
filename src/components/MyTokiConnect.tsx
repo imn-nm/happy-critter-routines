@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy } from "@/components/icons/Iconly";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Caption } from "@/components/sheet/SheetParts";

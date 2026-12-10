@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import { AlertTriangle, Calendar, RefreshCw, Unplug } from 'lucide-react';
+import { AlertTriangle, Calendar, RefreshCw, Unplug } from "@/components/icons/Iconly";
 import { Button } from '@/components/ui/button';
 import { useGoogleCalendar } from '@/hooks/useGoogleCalendar';
 import { useHousehold } from '@/hooks/useHousehold';

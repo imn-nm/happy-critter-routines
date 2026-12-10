@@ -1,4 +1,4 @@
-import { Image as ImageIcon, ListOrdered } from "lucide-react";
+import { ListOrdered, Image as ImageIcon } from "@/components/icons/Iconly";
 import { cn } from "@/lib/utils";
 import { DISPLAY_MODES, suggestedDisplayMode, type DisplayMode } from "@/utils/displayMode";
 

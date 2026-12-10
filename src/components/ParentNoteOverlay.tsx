@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Star, Gift } from "lucide-react";
+import { Gift, Star } from "@/components/icons/Iconly";
 import CritterPet from "@/components/critters/CritterPet";
 import type { Child } from "@/hooks/useChildren";
 import { useMotionPrefs, springs, durations } from "@/lib/motion";

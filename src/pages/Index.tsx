@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { Clock, Calendar, Target, TrendingUp, Sparkles, ArrowRight, Star } from "lucide-react";
+import { Clock, Calendar, Sparkles, Target, TrendingUp, ArrowRight, Star } from "@/components/icons/Iconly";
 import { useNavigate } from "react-router-dom";
 
 const Index = () => {

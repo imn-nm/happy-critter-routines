@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Star, Gift, X, ShoppingCart, Clock, Check, Loader2, CircleSlash, AlertCircle } from "lucide-react";
+import { Gift, X, ShoppingCart, Clock, Check, Star, Loader2, CircleSlash, AlertCircle } from "@/components/icons/Iconly";
 import { Button } from "@/components/ui/button";
 import { useRewards, isApprovedStatus } from "@/hooks/useRewards";
 import { cn } from "@/lib/utils";

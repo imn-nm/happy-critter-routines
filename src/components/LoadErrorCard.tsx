@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { WifiOff } from "lucide-react";
+import { WifiOff } from "@/components/icons/Iconly";
 import { Button } from "@/components/ui/button";
 
 /**

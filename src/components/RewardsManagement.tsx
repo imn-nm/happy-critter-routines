@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Star, Gift, ShoppingCart, X, History, Undo2 } from "lucide-react";
+import { Gift, ShoppingCart, X, Star, History, Undo2 } from "@/components/icons/Iconly";
 import { EditButton, DeleteButton } from "@/components/IconActionButtons";
 import { motion } from "motion/react";
 import { springs } from "@/lib/motion";

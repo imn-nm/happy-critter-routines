@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Minus, Plus, Star, X } from "lucide-react";
+import { Plus, X, Minus, Star } from "@/components/icons/Iconly";
 import { motion } from "motion/react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";

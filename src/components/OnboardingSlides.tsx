@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { AnimatePresence, motion, type PanInfo } from "motion/react";
-import { Clock, ListChecks, type LucideIcon, Puzzle } from "lucide-react";
+import { type LucideIcon } from "lucide-react";
+import { Clock, ListChecks, Puzzle } from "@/components/icons/Iconly";
 import { Button } from "@/components/ui/button";
 import {
   CalendarVisual,

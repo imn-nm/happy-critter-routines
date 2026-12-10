@@ -16,7 +16,7 @@ import {
 import TimeSelect from "@/components/TimeSelect";
 import DisplayModePicker from "@/components/DisplayModePicker";
 import ChildInterface from "@/pages/ChildInterface";
-import { ChevronDown, ChevronLeft, ChevronRight, Check } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Check } from "@/components/icons/Iconly";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";

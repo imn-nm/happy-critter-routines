@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { MoveHorizontal, Play, Pointer, RotateCcw, Trophy } from "lucide-react";
+import { Play, Trophy, Pointer, RotateCcw, MoveHorizontal } from "@/components/icons/Iconly";
 import { useMotionPrefs } from "@/lib/motion";
 import { Pix, squash } from "../pixel/pix";
 import { front, side } from "../pixel/cast";

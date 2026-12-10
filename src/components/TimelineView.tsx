@@ -5,7 +5,7 @@ import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, us
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Clock, Plus, Calendar, Coffee, Utensils, Moon, Sun, PartyPopper, CheckCircle2, XCircle, AlertCircle } from 'lucide-react';
+import { Clock, Plus, Calendar, Moon, Sun, PartyPopper, Coffee, Utensils, CheckCircle2, XCircle, AlertCircle } from "@/components/icons/Iconly";
 import { Child } from '@/hooks/useChildren';
 import { Task, useTasks } from '@/hooks/useTasks';
 import { useHolidays } from '@/hooks/useHolidays';

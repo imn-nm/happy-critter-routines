@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Clock, Calendar, BookOpen, Gamepad2, Target } from 'lucide-react';
+import { Clock, Calendar, BookOpen, Gamepad2, Target } from "@/components/icons/Iconly";
 import { Child, useChildren } from '@/hooks/useChildren';
 import { Task } from '@/hooks/useTasks';
 import { supabase } from '@/integrations/supabase/client';

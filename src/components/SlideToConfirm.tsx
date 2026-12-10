@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from "react";
-import { ArrowRight, Check } from "lucide-react";
+import { Check, ArrowRight } from "@/components/icons/Iconly";
 import { motion, useMotionValue, useTransform, animate, type PanInfo } from "motion/react";
 import { cn } from "@/lib/utils";
 import { useMotionPrefs, springs } from "@/lib/motion";

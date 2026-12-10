@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
-import { Copy } from 'lucide-react';
+import { Copy } from "@/components/icons/Iconly";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Caption, SheetHeader, SwitchRow, TimeTile } from '@/components/sheet/SheetParts';
 import { fmtLen, fmtTime, sheetFooterClass } from '@/components/sheet/sheetStyles';

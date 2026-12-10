@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Clock, ListChecks, Puzzle, RefreshCw, Star } from "lucide-react";
+import { Check, Clock, ListChecks, Puzzle, RefreshCw, Star } from "@/components/icons/Iconly";
 import CritterPet from "@/components/critters/CritterPet";
 import SpritePet from "@/components/pets/SpritePet";
 import WormTimer from "@/components/WormTimer";

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Clock, Sun, Moon, Utensils, Coffee, BookOpen, Gamepad2 } from 'lucide-react';
+import { Clock, Sun, Moon, BookOpen, Gamepad2, Utensils, Coffee } from "@/components/icons/Iconly";
 import { Child } from '@/hooks/useChildren';
 import { Task } from '@/hooks/useTasks';
 import { format, parse, addMinutes, isAfter } from 'date-fns';

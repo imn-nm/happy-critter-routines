@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Coins, CheckCircle, Clock } from 'lucide-react';
+import { Clock, Coins, CheckCircle } from "@/components/icons/Iconly";
 
 interface NextTaskTimerProps {
   task: {

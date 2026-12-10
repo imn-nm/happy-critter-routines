@@ -1,6 +1,6 @@
 import { useContext, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { Heart, Pointer, RotateCcw } from "lucide-react";
+import { Pointer, RotateCcw, Heart } from "@/components/icons/Iconly";
 import { cn } from "@/lib/utils";
 import { useMotionPrefs } from "@/lib/motion";
 import { Pix, keyOf, squash, xOf, yOf } from "../pixel/pix";

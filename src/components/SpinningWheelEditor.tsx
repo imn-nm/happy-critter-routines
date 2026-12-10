@@ -1,6 +1,6 @@
 import { useState, useRef } from "react";
 import { motion } from "motion/react";
-import { Plus, X, Shuffle } from "lucide-react";
+import { Plus, X, Shuffle } from "@/components/icons/Iconly";
 import { cn } from "@/lib/utils";
 import { useMotionPrefs, springs } from "@/lib/motion";
 import { WHEEL_COLORS, MAX_WHEEL_OPTIONS, MIN_WHEEL_OPTIONS, STARTER_WHEEL_OPTIONS } from "@/lib/spinningWheel";

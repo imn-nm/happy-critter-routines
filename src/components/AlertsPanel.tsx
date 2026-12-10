@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Bell, Check, X, Clock, Star, Gift } from "lucide-react";
+import { Bell, Check, X, Clock, Gift, Star } from "@/components/icons/Iconly";
 import { Button } from "@/components/ui/button";
 import { useChildren } from "@/hooks/useChildren";
 import { supabase } from "@/integrations/supabase/client";

@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { format, addDays, startOfWeek, isSameDay, parseISO, isToday, parse, addMinutes, isBefore, isAfter, isPast } from 'date-fns';
-import { Edit, Plus, ChevronLeft, ChevronRight, GripVertical, PartyPopper, CheckCircle2, AlertCircle, AlertTriangle, Trash2, Star, ListChecks, Gamepad2, RotateCcw, Check } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, PartyPopper, AlertTriangle, Trash2, ListChecks, Gamepad2, Check, GripVertical, CheckCircle2, AlertCircle, Star, RotateCcw, Edit } from "@/components/icons/Iconly";
 import { useTasks } from '@/hooks/useTasks';
 import { useHolidays } from '@/hooks/useHolidays';
 import { useCompletions } from '@/hooks/useCompletions';

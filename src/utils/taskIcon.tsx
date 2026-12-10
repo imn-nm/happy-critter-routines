@@ -1,70 +1,71 @@
-import { uicon, type UIconComponent } from "@/components/icons/UIcon";
+import type { FC, SVGProps } from "react";
+import { iconly } from "@/components/icons/Iconly";
 
-export type TaskIconComponent = UIconComponent;
+export type TaskIconComponent = FC<SVGProps<SVGSVGElement>>;
 
-// Curated icon set the parent can pick from in the task form, drawn from
-// Flaticon UIcons (regular, rounded). The `key` is what gets persisted on the
-// task (tasks.icon); keep keys stable once shipped, even where the picture
-// behind one has changed (e.g. "smile" is now a toothbrush). Add pictures with
-// `python scripts/uicons.py <name>`.
+// Curated icon set the parent can pick from in the task form, drawn from the
+// MyToki line set (`iconly`).
+// The `key` is what gets persisted on the task (tasks.icon); keep keys stable
+// once shipped, even where the picture behind one has changed (e.g. "smile"
+// is now a toothbrush).
 export const ICON_OPTIONS: { key: string; label: string; Icon: TaskIconComponent }[] = [
   // Morning and night
-  { key: "sunrise", label: "Wake up", Icon: uicon("sunrise") },
-  { key: "bed", label: "Make bed", Icon: uicon("bed") },
-  { key: "moon", label: "Bedtime", Icon: uicon("moon-stars") },
-  { key: "clock", label: "Time", Icon: uicon("clock") },
+  { key: "sunrise", label: "Wake up", Icon: iconly("sunrise") },
+  { key: "bed", label: "Make bed", Icon: iconly("bed") },
+  { key: "moon", label: "Bedtime", Icon: iconly("moon") },
+  { key: "clock", label: "Time", Icon: iconly("clock") },
   // Food and drink
-  { key: "coffee", label: "Breakfast", Icon: uicon("egg-fried") },
-  { key: "sandwich", label: "Lunch", Icon: uicon("sandwich") },
-  { key: "utensils", label: "Dinner", Icon: uicon("plate-utensils") },
-  { key: "cookie", label: "Snack", Icon: uicon("cookie") },
-  { key: "apple", label: "Fruit", Icon: uicon("apple-whole") },
-  { key: "carrot", label: "Veggies", Icon: uicon("carrot") },
-  { key: "droplet", label: "Water", Icon: uicon("glass-water-droplet") },
+  { key: "coffee", label: "Breakfast", Icon: iconly("egg") },
+  { key: "sandwich", label: "Lunch", Icon: iconly("burger") },
+  { key: "utensils", label: "Dinner", Icon: iconly("utensils") },
+  { key: "cookie", label: "Snack", Icon: iconly("cookie") },
+  { key: "apple", label: "Fruit", Icon: iconly("apple") },
+  { key: "carrot", label: "Veggies", Icon: iconly("carrot") },
+  { key: "droplet", label: "Water", Icon: iconly("drop") },
   // Washing up and getting dressed
-  { key: "smile", label: "Teeth", Icon: uicon("toothbrush") },
-  { key: "soap", label: "Wash hands", Icon: uicon("soap") },
-  { key: "toilet", label: "Toilet", Icon: uicon("toilet") },
-  { key: "bath", label: "Bath", Icon: uicon("bath") },
-  { key: "shower", label: "Shower", Icon: uicon("shower") },
-  { key: "shirt", label: "Get dressed", Icon: uicon("shirt") },
-  { key: "shoes", label: "Shoes", Icon: uicon("shoe-prints") },
+  { key: "smile", label: "Teeth", Icon: iconly("toothbrush") },
+  { key: "soap", label: "Wash hands", Icon: iconly("wash-hands") },
+  { key: "toilet", label: "Toilet", Icon: iconly("toilet") },
+  { key: "bath", label: "Bath", Icon: iconly("bath") },
+  { key: "shower", label: "Shower", Icon: iconly("shower") },
+  { key: "shirt", label: "Get dressed", Icon: iconly("shirt") },
+  { key: "shoes", label: "Shoes", Icon: iconly("shoes") },
   // School and learning
-  { key: "school", label: "School", Icon: uicon("school") },
-  { key: "backpack", label: "Pack bag", Icon: uicon("backpack") },
-  { key: "bus", label: "Bus", Icon: uicon("school-bus") },
-  { key: "car", label: "Car", Icon: uicon("car-side") },
-  { key: "pencil", label: "Homework", Icon: uicon("pencil") },
-  { key: "book", label: "Reading", Icon: uicon("book-open-reader") },
-  { key: "music", label: "Music", Icon: uicon("music-alt") },
-  { key: "palette", label: "Art", Icon: uicon("palette") },
+  { key: "school", label: "School", Icon: iconly("school") },
+  { key: "backpack", label: "Pack bag", Icon: iconly("backpack") },
+  { key: "bus", label: "Bus", Icon: iconly("bus") },
+  { key: "car", label: "Car", Icon: iconly("car") },
+  { key: "pencil", label: "Homework", Icon: iconly("pencil") },
+  { key: "book", label: "Reading", Icon: iconly("book") },
+  { key: "music", label: "Music", Icon: iconly("music") },
+  { key: "palette", label: "Art", Icon: iconly("paint") },
   // Moving and playing
-  { key: "dumbbell", label: "Exercise", Icon: uicon("running") },
-  { key: "ball", label: "Sports", Icon: uicon("football") },
-  { key: "swim", label: "Swimming", Icon: uicon("swimmer") },
-  { key: "bike", label: "Bike", Icon: uicon("bike") },
-  { key: "outside", label: "Outside", Icon: uicon("tree") },
-  { key: "yoga", label: "Calm down", Icon: uicon("meditation") },
-  { key: "toys", label: "Toys", Icon: uicon("cubes") },
-  { key: "game", label: "Games", Icon: uicon("gamepad") },
-  { key: "tablet", label: "Screen time", Icon: uicon("tablet") },
-  { key: "tv", label: "TV", Icon: uicon("tv-retro") },
-  { key: "friends", label: "Friends", Icon: uicon("users") },
+  { key: "dumbbell", label: "Exercise", Icon: iconly("activity") },
+  { key: "ball", label: "Sports", Icon: iconly("football") },
+  { key: "swim", label: "Swimming", Icon: iconly("waves") },
+  { key: "bike", label: "Bike", Icon: iconly("bike") },
+  { key: "outside", label: "Outside", Icon: iconly("trees") },
+  { key: "yoga", label: "Calm down", Icon: iconly("lotus") },
+  { key: "toys", label: "Toys", Icon: iconly("blocks") },
+  { key: "game", label: "Games", Icon: iconly("gamepad") },
+  { key: "tablet", label: "Screen time", Icon: iconly("tablet") },
+  { key: "tv", label: "TV", Icon: iconly("tv") },
+  { key: "friends", label: "Friends", Icon: iconly("users") },
   // Chores
-  { key: "clean", label: "Tidy up", Icon: uicon("broom") },
-  { key: "dishes", label: "Dishes", Icon: uicon("sink") },
-  { key: "laundry", label: "Laundry", Icon: uicon("washer") },
-  { key: "trash", label: "Trash", Icon: uicon("trash") },
-  { key: "plant", label: "Plants", Icon: uicon("seedling") },
-  { key: "pet", label: "Dog", Icon: uicon("dog") },
-  { key: "cat", label: "Cat", Icon: uicon("cat") },
-  { key: "shopping", label: "Shopping", Icon: uicon("shopping-cart") },
+  { key: "clean", label: "Tidy up", Icon: iconly("broom") },
+  { key: "dishes", label: "Dishes", Icon: iconly("bowl") },
+  { key: "laundry", label: "Laundry", Icon: iconly("washer") },
+  { key: "trash", label: "Trash", Icon: iconly("trash") },
+  { key: "plant", label: "Plants", Icon: iconly("sprout") },
+  { key: "pet", label: "Dog", Icon: iconly("dog") },
+  { key: "cat", label: "Cat", Icon: iconly("cat") },
+  { key: "shopping", label: "Shopping", Icon: iconly("cart") },
   // Everything else
-  { key: "medicine", label: "Medicine", Icon: uicon("medicine") },
-  { key: "heart", label: "Heart", Icon: uicon("heart") },
-  { key: "sparkles", label: "Fun", Icon: uicon("sparkles") },
-  { key: "free", label: "Free time", Icon: uicon("kite") },
-  { key: "star", label: "Star", Icon: uicon("star") },
+  { key: "medicine", label: "Medicine", Icon: iconly("pills") },
+  { key: "heart", label: "Heart", Icon: iconly("heart") },
+  { key: "sparkles", label: "Fun", Icon: iconly("sparkles") },
+  { key: "free", label: "Free time", Icon: iconly("kite") },
+  { key: "star", label: "Star", Icon: iconly("star") },
 ];
 
 const ICON_BY_KEY: Record<string, TaskIconComponent> = Object.fromEntries(

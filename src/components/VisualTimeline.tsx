@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { Coins } from "lucide-react";
+import { Coins } from "@/components/icons/Iconly";
 
 interface ScheduleItem {
   id: string;

@@ -11,7 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ChevronLeft, Moon } from "lucide-react";
+import { ChevronLeft, Moon } from "@/components/icons/Iconly";
 import SpinningWheelEditor from "@/components/SpinningWheelEditor";
 import { normalizeWheelOptions } from "@/lib/spinningWheel";
 import AlertsPanel, { useAlertCount } from "@/components/AlertsPanel";

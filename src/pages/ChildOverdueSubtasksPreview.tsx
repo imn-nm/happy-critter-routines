@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Settings, Star, Check, Sparkles } from "lucide-react";
+import { Settings, Check, Sparkles, Star } from "@/components/icons/Iconly";
 import { cn } from "@/lib/utils";
 import CircularTimer from "@/components/CircularTimer";
 import SlideToConfirm from "@/components/SlideToConfirm";

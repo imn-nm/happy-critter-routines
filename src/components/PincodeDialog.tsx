@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Lock } from "lucide-react";
+import { Lock } from "@/components/icons/Iconly";
 import { useNavigate } from "react-router-dom";
 import { useHousehold } from "@/hooks/useHousehold";
 import { toast } from "sonner";

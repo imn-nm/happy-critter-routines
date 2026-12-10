@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Calendar, TrendingUp, Award, ArrowLeft, Clock, Gift, Eye, Coins } from "lucide-react";
+import { Calendar, Clock, Gift, Eye, TrendingUp, Award, ArrowLeft, Coins } from "@/components/icons/Iconly";
 import { useChildren } from "@/hooks/useChildren";
 import { useTasks } from "@/hooks/useTasks";
 import MonthView from "@/components/MonthView";

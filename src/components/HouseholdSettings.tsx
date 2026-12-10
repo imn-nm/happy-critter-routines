@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, Users, Mail, X } from 'lucide-react';
+import { Users, X, Copy, Mail } from "@/components/icons/Iconly";
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useHousehold } from '@/hooks/useHousehold';

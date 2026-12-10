@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import LoadingScreen from "@/components/LoadingScreen";
-import { Check, Sparkles } from "lucide-react";
+import { Check, Sparkles } from "@/components/icons/Iconly";
 import { useSideBySideSlots } from "@/hooks/useSideBySide";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";

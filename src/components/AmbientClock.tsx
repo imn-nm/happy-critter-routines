@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getPSTDate } from "@/utils/pstDate";
 import { formatTime12 } from "@/utils/formatTime";
 import { cn } from "@/lib/utils";
-import { ArrowRight, Moon } from "lucide-react";
+import { Moon, ArrowRight } from "@/components/icons/Iconly";
 import { getTaskIcon } from "@/utils/taskIcon";
 
 interface AmbientClockProps {

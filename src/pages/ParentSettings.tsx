@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Plus, LogOut, Mail, Lock, User, Check, X, PlayCircle } from "lucide-react";
+import { Plus, Lock, Check, X, ArrowLeft, LogOut, Mail, User, PlayCircle } from "@/components/icons/Iconly";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

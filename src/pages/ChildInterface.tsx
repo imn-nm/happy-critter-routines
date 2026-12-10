@@ -28,7 +28,7 @@ import { resolveDropStart } from "@/utils/dragSnap";
 import { orderByAnchors } from "@/utils/afterAnchors";
 import { displayDuration, displayStart, eventPhase, getReadyLength, withGetReadyTime } from "@/utils/eventWindow";
 import RewardsShop from "@/components/RewardsShop";
-import { ArrowLeft, ArrowRight, Coins, Star, Calendar, CircleDot, CalendarDays, Settings, ChevronRight, Check, CheckCircle2, ListChecks, AlertCircle, Shuffle, CloudOff, Undo2, Sunrise, Sun, Moon, Play, AlarmClock, Sofa, PartyPopper, Gift, Sparkles } from "lucide-react";
+import { Calendar, CalendarDays, Settings, ChevronRight, Check, ListChecks, Sunrise, Sun, Moon, Play, AlarmClock, PartyPopper, Gift, Sparkles, ArrowLeft, ArrowRight, Coins, Star, CircleDot, CheckCircle2, AlertCircle, Shuffle, CloudOff, Undo2, Sofa } from "@/components/icons/Iconly";
 import { useChildren } from "@/hooks/useChildren";
 import { useTasks } from "@/hooks/useTasks";
 import { useTaskSessions } from "@/hooks/useTaskSessions";

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlarmClock, ArrowLeft, ArrowRight, Check, Timer, X } from "lucide-react";
+import { AlarmClock, Check, Timer, X, ArrowLeft, ArrowRight } from "@/components/icons/Iconly";
 import CritterPet from "@/components/critters/CritterPet";
 import { useMotionPrefs } from "@/lib/motion";
 import { sounds } from "@/lib/sounds";

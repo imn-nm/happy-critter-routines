@@ -1,5 +1,5 @@
 import { Card } from '@/components/ui/card';
-import { Clock } from 'lucide-react';
+import { Clock } from "@/components/icons/Iconly";
 
 interface ScheduleItem {
   id: string;

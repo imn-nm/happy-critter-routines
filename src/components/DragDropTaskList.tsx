@@ -18,7 +18,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import TaskCard from "@/components/TaskCard";
-import { GripVertical } from "lucide-react";
+import { GripVertical } from "@/components/icons/Iconly";
 import { cn } from "@/lib/utils";
 import { Task } from "@/types/Task";
 import { EditButton, DeleteButton } from "@/components/IconActionButtons";

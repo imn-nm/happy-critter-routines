@@ -1,7 +1,7 @@
 import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { AnimatePresence, motion, useDragControls, type PanInfo } from "motion/react"
-import { X } from "lucide-react"
+import { X } from "@/components/icons/Iconly";
 
 import { cn } from "@/lib/utils"
 import { closeButtonClass, closeIconClass, scrimClass } from "@/lib/focusStyles"

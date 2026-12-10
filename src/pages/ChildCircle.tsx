@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { List, Ruler } from "lucide-react";
+import { List, Ruler } from "@/components/icons/Iconly";
 import { circleRealSizePx } from "@/components/CircleDevice";
 import ChildCircleView from "@/components/ChildCircleView";
 import LoadingScreen from "@/components/LoadingScreen";

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { Pointer } from "lucide-react";
+import { Pointer } from "@/components/icons/Iconly";
 import { useMotionPrefs } from "@/lib/motion";
 import { Pix } from "../pixel/pix";
 import { side } from "../pixel/cast";

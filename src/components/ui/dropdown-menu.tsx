@@ -1,6 +1,6 @@
 import * as React from "react"
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
-import { Check, ChevronRight, Circle } from "lucide-react"
+import { Check, ChevronRight, Circle } from "@/components/icons/Iconly";
 
 import { cn } from "@/lib/utils"
 import { AnimatePresence, motion } from "motion/react"

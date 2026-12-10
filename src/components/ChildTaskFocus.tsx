@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { AlarmClock, Clock, Hourglass, Play, Volume2 } from 'lucide-react';
+import { AlarmClock, Clock, Hourglass, Play, Volume2 } from "@/components/icons/Iconly";
 import CircularTimer from '@/components/CircularTimer';
 import SlideToConfirm from '@/components/SlideToConfirm';
 import StatusBadge from '@/components/StatusBadge';

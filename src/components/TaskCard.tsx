@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Clock, Coins } from "lucide-react";
+import { Clock, Coins } from "@/components/icons/Iconly";
 import { cn } from "@/lib/utils";
 import { Task } from "@/types/Task";
 import { EditButton, DeleteButton } from "@/components/IconActionButtons";
