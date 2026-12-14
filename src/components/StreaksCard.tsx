@@ -15,6 +15,8 @@ import type { Task } from "@/hooks/useTasks";
 import { getPSTDateString } from "@/utils/pstDate";
 import { streakStates, streakUnit } from "@/utils/streaks";
 import { cn } from "@/lib/utils";
+import { Slider } from "@/components/ui/slider";
+import { StarStepper } from "@/components/sheet/SheetParts";
 
 interface Props {
   child: Child;
@@ -25,7 +27,8 @@ interface Props {
   onGiveStars: (stars: number) => Promise<unknown>;
 }
 
-const GOALS = [3, 5, 7];
+/** A streak named for the night ("Stayed in bed all night") counts nights. */
+const NIGHT_RE = /\b(night|nights|bed|asleep|sleep|slept)\b/i;
 
 const StreaksCard = ({ child, tasks, streaks, onGiveStars }: Props) => {
   const { rows, wins, loading, create, remove, mark, noteWin } = streaks;
@@ -35,10 +38,8 @@ const StreaksCard = ({ child, tasks, streaks, onGiveStars }: Props) => {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState("");
-  const [taskId, setTaskId] = useState("");
   const [goal, setGoal] = useState(5);
   const [stars, setStars] = useState(5);
-  const [night, setNight] = useState(false);
 
   // What a streak can follow: the tasks and chores that repeat.
   const followable = useMemo(() => tasks
@@ -50,14 +51,22 @@ const StreaksCard = ({ child, tasks, streaks, onGiveStars }: Props) => {
     try { await work(); } catch (e) { console.error(e); toast.error(failed); } finally { setBusy(false); }
   };
 
+  // One answer says what the streak is: the name of one of their tasks or chores follows it,
+  // anything else is a streak the grown-up ticks. Night words make it count nights.
+  const followed = followable.find(t => t.name.trim().toLowerCase() === title.trim().toLowerCase());
+  const night = !followed && NIGHT_RE.test(title);
+  // While typing: up to four of their tasks whose name has the typed words in it.
+  const typed = title.trim().toLowerCase();
+  const matches = typed && !followed ? followable.filter(t => t.name.toLowerCase().includes(typed)).slice(0, 4) : [];
+  const unit = streakUnit({ night }, goal);
+
   const save = () => run(async () => {
-    const task = followable.find(t => t.id === taskId);
-    const name = (title.trim() || task?.name || "").slice(0, 40);
-    if (!name) { toast.error("Give the streak a name"); return; }
-    await create({ title: name, task_id: task?.id ?? null, goal, stars, night });
+    const name = (followed?.name ?? title.trim()).slice(0, 40);
+    if (!name) { toast.error("Say what the streak is for"); return; }
+    await create({ title: name, task_id: followed?.id ?? null, goal, stars, night });
     toast.success(`${name} streak started`);
     setOpen(false);
-    setTitle(""); setTaskId(""); setGoal(5); setStars(5); setNight(false);
+    setTitle(""); setGoal(5); setStars(5);
   }, "Couldn't save the streak. Try again.");
 
   if (loading) return null;
@@ -184,64 +193,55 @@ const StreaksCard = ({ child, tasks, streaks, onGiveStars }: Props) => {
             MyToki cheers each time it grows. A missed day starts it again, with no fuss.
           </DialogDescription>
           <form className="flex flex-col gap-sp-3 pt-sp-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
-            <label className="flex flex-col gap-1 text-[13px] text-focus-muted">
-              What counts
-              <select
-                value={taskId}
-                onChange={(e) => setTaskId(e.target.value)}
-                className="min-h-12 rounded-[14px] bg-focus-surface px-3 text-[15px] text-focus-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
-              >
-                <option value="">Something I tick myself</option>
-                {followable.map(t => <option key={t.id} value={t.id}>{t.name}{t.type === "floating" ? " (chore)" : ""}</option>)}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-[13px] text-focus-muted">
-              Name
+            <div className="flex flex-col gap-1.5 text-[13px] text-focus-muted">
+              <label htmlFor="streak-title">Title</label>
               <input
+                id="streak-title"
                 value={title}
                 maxLength={40}
+                autoComplete="off"
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={followable.find(t => t.id === taskId)?.name ?? "Stayed in bed all night"}
+                placeholder="Stayed in bed all night"
                 className="min-h-12 rounded-[14px] bg-focus-surface px-4 text-[15px] text-focus-text placeholder:text-focus-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
               />
-            </label>
-            <div className="flex flex-col gap-1 text-[13px] text-focus-muted">
-              How many in a row
-              <div role="radiogroup" aria-label="How many in a row" className="grid grid-cols-3 gap-sp-2">
-                {GOALS.map(g => (
-                  <button
-                    key={g}
-                    type="button"
-                    role="radio"
-                    aria-checked={goal === g}
-                    onClick={() => setGoal(g)}
-                    className={cn(
-                      "min-h-12 rounded-[14px] text-[15px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender",
-                      goal === g ? "bg-focus-lime text-focus-bg" : "bg-focus-surface text-focus-text",
-                    )}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
+              {/* Their tasks and chores that match what is typed: pick one and the streak follows it */}
+              {matches.length > 0 && (
+                <div className="flex flex-col gap-1" role="group" aria-label="Tasks that match">
+                  {matches.map(t => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setTitle(t.name)}
+                      className="min-h-11 flex items-center gap-2 rounded-[14px] bg-focus-sunken px-4 text-left text-[15px] text-focus-text hover:bg-focus-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+                    >
+                      <span className="flex-1 min-w-0 truncate">{t.name}</span>
+                      <span className="shrink-0 text-[12px] text-focus-muted">{t.type === "floating" ? "Chore" : "Task"}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {title.trim() && matches.length === 0 && (
+                <span className="text-[12px] leading-[17px]">
+                  {followed ? `Grows by itself when ${followed.name} is done.` : "You tick this one yourself."}
+                </span>
+              )}
             </div>
-            <label className="flex items-center gap-sp-3 text-[15px] text-focus-text">
-              <span className="flex-1">Stars you give at the goal</span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={100}
-                value={stars}
-                onChange={(e) => setStars(Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0))))}
-                aria-label="Stars you give at the goal"
-                className="w-20 min-h-12 rounded-[14px] bg-focus-surface px-3 text-center text-[15px] text-focus-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+            <div className="flex flex-col gap-2 text-[13px] text-focus-muted">
+              <span><span className="text-[15px] font-semibold text-focus-text">{goal} {unit}</span> in a row</span>
+              <Slider
+                aria-label={`How many ${unit} in a row`}
+                min={2}
+                max={10}
+                step={1}
+                value={[goal]}
+                onValueChange={([g]) => setGoal(g)}
+                className="min-h-8"
               />
-            </label>
-            <label className="flex items-center gap-sp-3 min-h-11 text-[15px] text-focus-text">
-              <input type="checkbox" checked={night} onChange={(e) => setNight(e.target.checked)} className="w-5 h-5 accent-[rgb(var(--focus-lime-rgb))]" />
-              It counts nights, not days
-            </label>
+            </div>
+            <div className="flex flex-col gap-1.5 text-[13px] text-focus-muted">
+              Stars earned
+              <StarStepper value={stars} onChange={setStars} max={100} />
+            </div>
             <button
               type="submit"
               disabled={busy}
