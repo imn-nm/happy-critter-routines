@@ -11,7 +11,7 @@ What the device reads: one JSON document per child per day. The server does the 
 
 The device takes the plan's times as they are. It works out the rest on its own clock (`app/logic.c`):
 
-- free time and the worm;
+- free time and the worm (with `child.worm` false the time is still taken, nothing shows it);
 - now and next;
 - overdue focus;
 - the last five minutes;
@@ -31,6 +31,8 @@ Examples: `platform/sim/web/demo/*.json`.
     "character": "rabbit",           // pet_type: rabbit | robot | fox (others draw as the rabbit for now)
     "color": "cocoa",                // pet_color: one of the character's colour names, or "" for its own
     "picture": false,                // picture view (display_mode, or under 7)
+    "worm": true,                    // show_worm: false = running late shows no worm and never says what is
+                                     //   losing time; free time and nice-to-have tasks still give it up
     "stars": 41,                     // current_coins; asked-for rewards are taken off on the device
     "wake": "07:00",                 // today's wake-up (the Wake Up row wins if there is one)
     "alarm": true,                   // the alarm rings at wake-up today (a parent can turn it off for weekdays or weekends)

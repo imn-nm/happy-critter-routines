@@ -3848,6 +3848,7 @@ function buildDayPlan({ child, schedule: planned, chores, completions, rewards, 
       character: child.petType,
       color: resolvePetColour(child.petType, child.pet_color) ?? "",
       picture: displayModeFor(child) === "picture",
+      worm: child.show_worm !== false,
       stars: child.currentCoins ?? 0,
       wake,
       alarm: !restDay && alarmOn(child, today, holidays),
@@ -4296,4 +4297,4 @@ export {
   resolvePetId,
   toPSTDateString
 };
-export const PLAN_REV = "fe6a6c5c68";
+export const PLAN_REV = "71ae1f24ff";

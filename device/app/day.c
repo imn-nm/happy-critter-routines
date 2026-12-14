@@ -70,6 +70,8 @@ bool day_parse(const char *json, size_t len, day_plan_t *out)
     copy(p->child.color, sizeof p->child.color, child, "color");
     if (!p->child.pet[0]) strcpy(p->child.pet, "Biscuit");
     p->child.picture = flag(child, "picture");
+    /* the worm shows unless the plan says it doesn't (older plans don't say) */
+    p->child.worm = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(child, "worm"));
     p->child.stars = (int16_t)num(child, "stars", 0);
     p->child.wake = (int16_t)hhmm(child, "wake");
     /* the alarm is on unless the plan says it isn't (older plans don't say) */

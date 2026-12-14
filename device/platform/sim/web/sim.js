@@ -40,6 +40,7 @@
     sel.innerHTML = scenarios.map((s) => `<option value="${s.file}">${s.title}</option>`).join('');
     sel.value = store.get('scenario') || scenarios[0].file;
     $('picture').checked = store.get('picture') === '1';
+    $('worm').checked = store.get('worm') !== '0';
     $('paired').checked = store.get('paired') !== '0';
     $('docked').checked = store.get('docked') === '1';
     $('realsize').checked = store.get('realsize') === '1';
@@ -54,6 +55,7 @@
     p.date = dayKey();
     p.weekday = now.getDay();
     p.child.picture = $('picture').checked;
+    p.child.worm = $('worm').checked;
     // What the device already told us today.
     const s = serverState();
     for (const t of p.tasks || []) if (s.done && s.done[t.id]) t.done_at = s.done[t.id];
@@ -300,6 +302,7 @@
     $('speed').onchange = (e) => { const now = simNow(); clock.speed = +e.target.value; setClock(now); };
     $('scenario').onchange = () => { store.set('scenario', $('scenario').value); mytoki.request_day(); };
     $('picture').onchange = () => { store.set('picture', $('picture').checked ? '1' : '0'); mytoki.request_day(); };
+    $('worm').onchange = () => { store.set('worm', $('worm').checked ? '1' : '0'); mytoki.request_day(); };
     $('reload').onclick = () => mytoki.request_day();
     $('paired').onchange = () => { store.set('paired', $('paired').checked ? '1' : '0'); mytoki.request_day(); };
     $('docked').onchange = () => store.set('docked', $('docked').checked ? '1' : '0');

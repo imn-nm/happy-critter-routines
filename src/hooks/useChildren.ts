@@ -71,6 +71,8 @@ export interface Child {
   pet_outfit?: PetOutfit | null;
   /** Picture or detailed child screen; null = suggested by age (see utils/displayMode). */
   display_mode?: 'picture' | 'detailed' | null;
+  /** Running late shows the worm eating fun time; false = nothing shows, the time is still taken (on unless false). */
+  show_worm?: boolean;
 }
 
 export const useChildren = () => {

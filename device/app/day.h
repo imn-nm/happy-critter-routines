@@ -88,6 +88,7 @@ typedef struct {
         char character[12];    /* pet_type: rabbit, robot, fox (others draw as the rabbit) */
         char color[12];        /* pet_color: the colour option's name, or "" for its own */
         bool picture;          /* picture view (under 7) */
+        bool worm;             /* running late shows the worm; false: the time is taken without a word */
         int16_t stars;
         int16_t wake;          /* today's wake-up, minutes */
         bool alarm;            /* the alarm rings at wake-up today (a parent can turn it off) */

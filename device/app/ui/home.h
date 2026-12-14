@@ -59,6 +59,7 @@ typedef struct {
     home_mid_t mid;
     char overdue_text[72];
     uint16_t worm_frac;         /* how much of that time is eaten, 0..1000: the worm is this long */
+    bool worm_off;              /* no worm (a grown-up turned it off): only the sentence, in the middle */
     char worm_icon[20];         /* what it's eating, in the ring at the end: "kite" (free time) or the task's icon */
     /* Biscuit */
     pet_mood_t mood;

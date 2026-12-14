@@ -37,6 +37,7 @@ export type Database = {
           dinner_schedule_overrides: Json | null
           dinner_time: string | null
           display_mode: string | null
+          show_worm: boolean
           household_id: string
           id: string
           lunch_days: string[] | null
@@ -86,6 +87,7 @@ export type Database = {
           dinner_schedule_overrides?: Json | null
           dinner_time?: string | null
           display_mode?: string | null
+          show_worm?: boolean
           household_id: string
           id?: string
           lunch_days?: string[] | null
@@ -135,6 +137,7 @@ export type Database = {
           dinner_schedule_overrides?: Json | null
           dinner_time?: string | null
           display_mode?: string | null
+          show_worm?: boolean
           household_id?: string
           id?: string
           lunch_days?: string[] | null

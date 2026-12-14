@@ -1239,7 +1239,9 @@ static void younger_view(home_view_t *v)
         v->timer_tone = TIMER_HURRY;
         v->timer_pulse = false;
         const reserve_t *r = &n->reserve;
-        if (r->free_reserve || app.state == ST_WAIT_START) {
+        if (v->worm_off) {
+            snprintf(v->overdue_text, sizeof v->overdue_text, "Almost done?");
+        } else if (r->free_reserve || app.state == ST_WAIT_START) {
             snprintf(v->overdue_text, sizeof v->overdue_text, app.state == ST_WAIT_START ? "Start now to keep playtime" : "Finish up to keep playtime");
             snprintf(v->worm_icon, sizeof v->worm_icon, "kite");   /* what it eats: free time's own picture, never one activity's */
         } else if (r->reserve_task >= 0) {
@@ -1364,7 +1366,12 @@ static void build_view(home_view_t *v)
             /* what to do, then what it saves (it used to say only what was being lost: "Piano
              * practice is eating up your free time"; audit, 2026-12-02). The title names the task. */
             const reserve_t *r = &n->reserve;
-            if (r->free_reserve) {
+            if (!p->child.worm) {
+                /* the worm turned off (a child who worries about time): the time is still taken from
+                 * free time and the nice-to-have tasks, nothing says so */
+                snprintf(v->overdue_text, sizeof v->overdue_text, "%s is taking a little longer today", t->title);
+                v->worm_off = true;
+            } else if (r->free_reserve) {
                 snprintf(v->overdue_text, sizeof v->overdue_text, "Finish up to keep your free time");
                 v->worm_frac = eaten_frac(r);
                 snprintf(v->worm_icon, sizeof v->worm_icon, "kite");
@@ -1460,7 +1467,9 @@ static void build_view(home_view_t *v)
         v->mood = PET_MOOD_HAPPY;
         v->force_clip = PET_CLIP_CURIOUS;
         const reserve_t *r = &n->reserve;
-        if (r->free_reserve && r->reserve_remaining < r->reserve_total) {
+        if (!p->child.worm) {
+            /* the worm turned off: the wait takes its time without a word, "Press to start" stays */
+        } else if (r->free_reserve && r->reserve_remaining < r->reserve_total) {
             /* the wait is eating the day the way running late does */
             late(v);
             v->late_chip = false;

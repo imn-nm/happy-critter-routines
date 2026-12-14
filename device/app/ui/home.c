@@ -72,7 +72,7 @@ static struct {
     lv_obj_t *worm_clip, *worm_ring, *worm_icon;
     char worm_icon_name[20];
     lv_timer_t *worm_timer;
-    bool worm_on, dark, cue_on, stars_on;   /* the endless animations, run only while they show */
+    bool worm_on, worm_off, dark, cue_on, stars_on;   /* the endless animations, run only while they show */
     char title_sig[48];
     home_graphic_t graphic;
     int16_t pet_dim;          /* the look last given to the pet (-1: none yet) */
@@ -256,6 +256,9 @@ static void worm_layout(bool young)
     lv_obj_set_style_text_line_space(h.overdue_text, young ? 0 : -2, 0);   /* Figma: 40 and 30 px lines */
     lv_obj_set_width(h.overdue_text, young ? 378 : 290);
     lv_obj_align(h.overdue_text, LV_ALIGN_TOP_MID, 0, young ? 341 : 366);
+    /* no worm: the sentence has the middle to itself */
+    ui_show(h.worm, !h.worm_off);
+    if (h.worm_off) lv_obj_align(h.overdue_text, LV_ALIGN_CENTER, 0, young ? -30 : 0);
 }
 
 static void ring_opa(void *obj, int32_t v) { lv_obj_set_style_opa(obj, (lv_opa_t)v, 0); }
@@ -825,7 +828,8 @@ void home_render(const home_view_t *v)
     bool showing = !lv_obj_has_flag(h.overdue, LV_OBJ_FLAG_HIDDEN);
     if (v->mid != MID_OVERDUE && v->mood == PET_MOOD_SLEEP) ui_hide_now(h.overdue);   /* bedtime: no ghost of the late card */
     else ui_reveal(h.overdue, v->mid == MID_OVERDUE, 12);
-    h.worm_on = v->mid == MID_OVERDUE;
+    h.worm_on = v->mid == MID_OVERDUE && !v->worm_off;
+    h.worm_off = v->worm_off;
     worm_run();
     if (v->mid == MID_OVERDUE) {
         ui_set_text(h.overdue_text, v->overdue_text);

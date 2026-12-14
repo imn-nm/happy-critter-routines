@@ -1298,7 +1298,8 @@ const ChildInterface = ({ childId: propChildId, preview }: ChildInterfaceProps =
                 // The worm only appears while the child is running late on a
                 // must-do task; on time, or on any other task, nothing is eaten.
                 // ...and while a task waits for its Start tap: the wait is eating the day the same way.
-                reserve={(displayTask.is_important && isActiveTaskOverdue()) || waiting ? timeReserve.reserve : null}
+                // With the worm turned off for this child nothing shows: the time is still taken.
+                reserve={child.show_worm !== false && ((displayTask.is_important && isActiveTaskOverdue()) || waiting) ? timeReserve.reserve : null}
                 overdue={!isFrozen && !!displayTask.is_important && isActiveTaskOverdue()}
                 companion={<CritterPet timerFrame petType={child.petType} petColor={child.pet_color} outfit={child.pet_outfit} seed={child.id} mood={petMood}
                   activity={petCelebrating || phase === 'prep' ? undefined : activityForTask(displayTask.name)}

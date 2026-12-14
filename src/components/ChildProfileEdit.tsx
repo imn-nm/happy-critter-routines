@@ -52,6 +52,7 @@ const formFromChild = (child: Child) => ({
   pet_color: child.pet_color ?? null,
   // Unset means "suggested by age"; it's only saved once the parent picks.
   display_mode: displayModeFor(child) as DisplayMode,
+  show_worm: child.show_worm !== false,
   wake_time: child.wake_time || "07:00",
   wake_duration: child.wake_duration?.toString() || "15",
   breakfast_time: child.breakfast_time || "07:30",
@@ -65,7 +66,9 @@ const formFromChild = (child: Child) => ({
 });
 
 type ProfileForm = ReturnType<typeof formFromChild>;
-type RoutineRow = { key: RoutineKey; label: string; time: keyof ProfileForm; duration: keyof ProfileForm };
+/** The fields held as text (the times and lengths). */
+type TextField = { [K in keyof ProfileForm]: ProfileForm[K] extends string ? K : never }[keyof ProfileForm];
+type RoutineRow = { key: RoutineKey; label: string; time: TextField; duration: TextField };
 // One row per part of the day, in order. School has its own manager because
 // it varies by weekday.
 const ROUTINE_ROWS: RoutineRow[] = [
@@ -208,6 +211,7 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
         petType: formData.petType,
         pet_color: formData.pet_color,
         display_mode: formData.display_mode,
+        show_worm: formData.show_worm,
         wake_time: formData.wake_time,
         wake_duration: parseInt(formData.wake_duration) || 15,
         breakfast_time: formData.breakfast_time,
@@ -361,6 +365,24 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
               age={formData.age ? parseInt(formData.age) : child.age}
               childName={formData.name.trim() || child.name}
             />
+          </section>
+
+          {/* Running late: the worm that eats fun time, or nothing at all */}
+          <section className="flex flex-col gap-2.5">
+            <SectionHeading id="q-late">When They Run Late</SectionHeading>
+            <div role="radiogroup" aria-labelledby="q-late" className="grid grid-cols-2 gap-2">
+              <ChoiceButton selected={formData.show_worm} onClick={() => setFormData({ ...formData, show_worm: true })} className="rounded-[14px]">
+                Show the Worm
+              </ChoiceButton>
+              <ChoiceButton selected={!formData.show_worm} onClick={() => setFormData({ ...formData, show_worm: false })} className="rounded-[14px]">
+                Keep It Quiet
+              </ChoiceButton>
+            </div>
+            <Caption>
+              {formData.show_worm
+                ? 'A worm eats the fun time a late task is using up, so they can see what finishing up keeps.'
+                : 'No worm and no warning. Fun time still gets shorter to make up the time, without a word. Calmer for a child who worries about time.'}
+            </Caption>
           </section>
 
           {/* The MyToki handhelds that get this child's day */}

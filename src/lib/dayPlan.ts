@@ -55,6 +55,8 @@ export interface DayPlan {
     character: string;
     color: string;
     picture: boolean;
+    /** Running late shows the worm and says what it eats; false = the time is taken without a word. */
+    worm: boolean;
     stars: number;
     wake: string;
     /** The alarm rings at wake-up today (a parent can turn it off for weekdays or weekends). */
@@ -225,6 +227,7 @@ export function buildDayPlan({ child, schedule: planned, chores, completions, re
       character: child.petType,
       color: resolvePetColour(child.petType, child.pet_color) ?? '',
       picture: displayModeFor(child) === 'picture',
+      worm: child.show_worm !== false,
       stars: child.currentCoins ?? 0,
       wake,
       alarm: !restDay && alarmOn(child, today, holidays),
