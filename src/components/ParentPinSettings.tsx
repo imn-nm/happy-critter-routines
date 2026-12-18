@@ -98,7 +98,7 @@ const ParentPinSettings = () => {
           </Button>
           {hasPin && (
             <Button type="button" variant="secondary" size="sm" onClick={turnOff} disabled={isSettingPin}>
-              Turn Off
+              Turn off
             </Button>
           )}
         </div>

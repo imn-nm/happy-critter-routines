@@ -165,13 +165,13 @@ const Reports = () => {
             <ArrowLeft className="w-5 h-5 text-focus-muted" />
           </button>
           <div>
-            <h1 className="text-20 font-bold text-focus-text leading-tight">{child.name}'s Last Two Weeks</h1>
+            <h1 className="text-20 font-bold text-focus-text leading-tight">Their last two weeks</h1>
             <p className="text-12 text-focus-muted">{format(new Date(start + "T00:00:00"), "MMM d")} to {format(new Date(today + "T00:00:00"), "MMM d")}</p>
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-sp-2">
-          <Tile icon={<Star className="w-3.5 h-3.5 text-focus-lime fill-focus-lime" strokeWidth={0} />} value={starsEarned} label="Stars Earned" />
+          <Tile icon={<Star className="w-3.5 h-3.5 text-focus-star fill-focus-star" strokeWidth={0} />} value={starsEarned} label="Stars Earned" />
           <Tile icon={<Gift className="w-3.5 h-3.5" />} value={starsSpent} label="Stars Spent" />
           <Tile icon={<Check className="w-3.5 h-3.5 text-focus-mint" />} value={`${importantDone} / ${importantDone + importantMissed}`} label="Must-Finish Done" />
           <Tile icon={<ListChecks className="w-3.5 h-3.5" />} value={choresDone} label="Chores Done" />
@@ -224,7 +224,7 @@ const Reports = () => {
                     {format(new Date(row.at), "MMM d")} · {formatTime12(format(new Date(row.at), "HH:mm"))}
                   </span>
                   <span className="flex-1 min-w-0 text-14 text-focus-text truncate">{row.label}</span>
-                  <span className={cn("text-14 font-semibold tabular-nums", row.delta > 0 ? "text-focus-lime" : "text-focus-muted")}>
+                  <span className={cn("text-14 font-semibold tabular-nums", row.delta > 0 ? "text-focus-star" : "text-focus-muted")}>
                     {row.delta > 0 ? "+" : ""}{row.delta}
                   </span>
                 </li>

@@ -18,6 +18,7 @@
 #include <string.h>
 #include <strings.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <sys/time.h>
 #include <time.h>
 #include "freertos/FreeRTOS.h"
@@ -36,6 +37,7 @@
 #include "esp_partition.h"
 #include "esp_pm.h"
 #include "esp_timer.h"
+#include "esp_system.h"
 #include "nvs.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -62,8 +64,9 @@ extern const char demo_day_end[] asm("_binary_school_day_json_end");
 static nvs_handle_t nvs;
 static volatile bool wifi_up;
 static QueueHandle_t net_q, sound_q, input_q;
+static atomic_int unsent_n;   /* events in the outbox or on their way to it: what the server has not taken */
 
-typedef struct { int kind; char *json; } net_msg_t; /* kind 0: fetch the plan, 1: send */
+typedef struct { int kind; char *json; } net_msg_t; /* kind 0: fetch the plan, 1: send, 2: just look up (net_nudge) */
 typedef struct { int kind; float x, y, z; } input_t; /* kind 0: the check button, 1: a motion sample, 2: the Home button, 3: the only button, 4: a button let go */
 
 /* ================================================================ app lock helpers */
@@ -157,24 +160,127 @@ void hal_time_now(hal_time_t *out)
 }
 
 /* ================================================================ storage */
+/* Saved a moment later, by a task of its own: the app saves from the screen's thread on every step
+ * ticked and every Done, and a write to flash there held the picture still. hal_store_set only notes
+ * the newest value for its key (in PSRAM) and returns; mytoki-store writes what has been noted about
+ * half a second later, all of it with one commit, so a key set several times in that half second is
+ * written once. hal_store_get answers with a value still waiting. A restart this code makes
+ * (esp_restart: store_flush runs first) loses nothing; the power going, a crash or the watchdog can
+ * lose what was set in the last second or so (the half second, and the write itself), never more, and
+ * never half a value (the store writes a whole value or keeps the old one). */
+#define STORE_SLOTS 12
+#define STORE_WAIT_MS 500
+typedef struct {
+    char key[16];    /* "" : free (the store's keys are 15 letters at most) */
+    char *val;       /* the newest value, waiting to be written (PSRAM) */
+    char *writing;   /* the one being written right now: still the answer until val replaces it */
+} store_slot_t;
+static store_slot_t store_slot[STORE_SLOTS];
+static SemaphoreHandle_t store_mx;   /* the table above: held for a copy at most, never during a write */
+static SemaphoreHandle_t store_io;   /* one writer at a time (the task, or a flush before a restart) */
+static TaskHandle_t store_th;
+static atomic_int store_waiting;     /* values noted and not yet picked up by a writer */
+
+static void store_now(const char *key, const char *value)
+{
+    if (nvs_set_str(nvs, key, value) == ESP_OK) nvs_commit(nvs);
+    else ESP_LOGW(TAG, "could not save %s", key);
+}
+
 bool hal_store_get(const char *key, char *buf, size_t len)
 {
+    if (!nvs) return false;
+    if (store_mx) {
+        xSemaphoreTake(store_mx, portMAX_DELAY);
+        for (int i = 0; i < STORE_SLOTS; i++) {
+            const store_slot_t *s = &store_slot[i];
+            if (!s->key[0] || strcmp(s->key, key)) continue;
+            const char *v = s->val ? s->val : s->writing;
+            bool fits = v && strlen(v) < len;   /* as the store itself: too long for buf is "not there" */
+            if (fits) memcpy(buf, v, strlen(v) + 1);
+            xSemaphoreGive(store_mx);
+            return fits;
+        }
+        xSemaphoreGive(store_mx);
+    }
     size_t n = len;
-    return nvs && nvs_get_str(nvs, key, buf, &n) == ESP_OK;
+    return nvs_get_str(nvs, key, buf, &n) == ESP_OK;
 }
 
 void hal_store_set(const char *key, const char *value)
 {
     if (!nvs) return;
-    if (nvs_set_str(nvs, key, value) == ESP_OK) nvs_commit(nvs);
-    else ESP_LOGW(TAG, "could not save %s", key);
+    size_t n = strlen(value) + 1;
+    /* (until its task runs, and without one, a value is written at once: nothing waits unwritten) */
+    char *v = store_th && key[0] && strlen(key) < sizeof store_slot[0].key ? heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : NULL;
+    if (v) {
+        memcpy(v, value, n);
+        xSemaphoreTake(store_mx, portMAX_DELAY);
+        store_slot_t *s = NULL;
+        for (int i = 0; i < STORE_SLOTS && !s; i++) if (store_slot[i].key[0] && !strcmp(store_slot[i].key, key)) s = &store_slot[i];
+        for (int i = 0; i < STORE_SLOTS && !s; i++) if (!store_slot[i].key[0]) s = &store_slot[i];
+        if (s) {
+            if (!s->key[0]) snprintf(s->key, sizeof s->key, "%s", key);
+            if (s->val) free(s->val);   /* written over before it was written: only the newest counts */
+            else atomic_fetch_add(&store_waiting, 1);
+            s->val = v;
+        }
+        xSemaphoreGive(store_mx);
+        if (s) {
+            xTaskNotifyGive(store_th);
+            return;
+        }
+        free(v);
+    }
+    /* no room to note it (more keys waiting at once than the table holds, or no memory): written
+     * here and now, as it always was. A key in the table is never written this way, so an older
+     * waiting value can't land on top of a newer one. */
+    store_now(key, value);
+}
+
+/* Everything noted, written: each value first, then one commit for all of them. */
+static void store_write(void)
+{
+    if (!store_mx || !store_io) return;
+    xSemaphoreTake(store_io, portMAX_DELAY);
+    bool wrote = false;
+    for (int i = 0; i < STORE_SLOTS; i++) {
+        store_slot_t *s = &store_slot[i];
+        xSemaphoreTake(store_mx, portMAX_DELAY);
+        char *v = s->val;
+        if (v) { s->writing = v; s->val = NULL; atomic_fetch_sub(&store_waiting, 1); }
+        xSemaphoreGive(store_mx);
+        if (!v) continue;
+        /* (the key stays put while .writing is set: only this function frees a slot) */
+        if (nvs_set_str(nvs, s->key, v) == ESP_OK) wrote = true;
+        else ESP_LOGW(TAG, "could not save %s", s->key);
+        xSemaphoreTake(store_mx, portMAX_DELAY);
+        s->writing = NULL;
+        if (!s->val) s->key[0] = 0;
+        xSemaphoreGive(store_mx);
+        free(v);
+    }
+    if (wrote) nvs_commit(nvs);
+    xSemaphoreGive(store_io);
+}
+
+/* Before a restart (esp_restart calls it): nothing noted is left behind. */
+static void store_flush(void) { store_write(); }
+
+static void store_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        if (!atomic_load(&store_waiting)) ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        vTaskDelay(pdMS_TO_TICKS(STORE_WAIT_MS));   /* what else is set in this half second goes with it */
+        ulTaskNotifyTake(pdTRUE, 0);
+        store_write();
+    }
 }
 
 /* ================================================================ misc */
 uint32_t hal_random_u32(void) { return esp_random(); }
 bool hal_online(void) { return wifi_up; }
-/* TODO: the dock's charger-detect pin and the fuel gauge once the enclosure exists. */
-bool hal_docked(void) { return false; }
 
 /* ================================================================ the battery */
 /* The board's power chip (an AXP2101 on the shared I2C bus): its fuel gauge's percentage, and
@@ -247,6 +353,11 @@ static void power_poll(void)
 
 int hal_battery(void) { return bat_percent; }
 bool hal_charging(void) { return bat_plugged; }
+/* On its dock means on its charger: the enclosure's own dock pin does not exist yet, and a MyToki
+ * charging at night is by the bed either way (the simulator's Docked box means the same). It used to
+ * say "never docked", so the night clock never showed on a board (audit, 2026-12-17).
+ * TODO: the dock's charger-detect pin once the enclosure exists. */
+bool hal_docked(void) { return bat_plugged; }
 
 /* The screen off when put down: dark, not drawing, and the panel itself asleep (Sleep In: a few
  * microamps instead of a lit panel at brightness 0). Back on: Sleep Out, the first frame is drawn
@@ -287,6 +398,8 @@ static void input_pace(bool dark)
     }
 }
 static int64_t look_next_us;   /* the quick look's next time (below): picked up, it looks at once */
+static void wifi_hurry(void);  /* out of reach and waiting to try again (below): picked up, it tries at once */
+static void net_nudge(void);   /* the net task looks up from its wait (below) */
 void hal_set_brightness(uint8_t percent)
 {
     bright_want = percent < 5 ? 5 : percent;
@@ -325,11 +438,13 @@ void hal_screen(bool on)
         panel_cmd(0x10);   /* Sleep In */
         panel_slept_us = esp_timer_get_time();
         input_pace(true);
+        net_nudge();   /* a day waiting to be kept is written now, while there is nothing to draw */
         return;
     }
     if (!screen_dark || screen_waking) return;
     screen_waking = true;
     look_next_us = 0;
+    wifi_hurry();
     wait_since(panel_slept_us, PANEL_SETTLE_US);   /* put down and picked up at once */
     panel_cmd(0x11);   /* Sleep Out: the frame is drawn into it while it settles */
     panel_woke_us = esp_timer_get_time();
@@ -341,6 +456,13 @@ void hal_screen(bool on)
 }
 
 /* ================================================================ network */
+/* kind 2: nothing to do but look up (the screen went dark: plan_cache_tick) */
+static void net_nudge(void)
+{
+    net_msg_t m = { 2, NULL };
+    if (net_q) xQueueSend(net_q, &m, 0);
+}
+
 void hal_request_day(void)
 {
     net_msg_t m = { 0, NULL };
@@ -350,7 +472,9 @@ void hal_request_day(void)
 void hal_send(const char *json)
 {
     net_msg_t m = { 1, strdup(json) };
-    if (!m.json || xQueueSend(net_q, &m, 0) != pdTRUE) free(m.json);
+    if (!m.json) return;
+    atomic_fetch_add(&unsent_n, 1);   /* from here on the server has not taken it (hal_unsent) */
+    if (xQueueSend(net_q, &m, 0) != pdTRUE) { atomic_fetch_sub(&unsent_n, 1); free(m.json); }
 }
 
 typedef struct { char *buf; size_t len, cap; } body_t;
@@ -431,54 +555,149 @@ static int http(const char *url, const char *post, const char *if_none_match, bo
     return err == ESP_OK ? esp_http_client_get_status_code(conn) : -1;
 }
 
-/* What couldn't be sent yet, kept across restarts. */
+/* What couldn't be sent yet, kept across restarts: each one under its own key in the store ("ob00" to
+ * "ob31", as "<number>|<the event>"; the number says which came first). They used to be one list
+ * under one key, written again whole for every event, and a list of more than about twenty no longer
+ * fitted: the save failed without a word and a restart brought an older list back (audit, 2026-12-17). */
 #define OUTBOX_MAX 32
-static char *outbox[OUTBOX_MAX];
+typedef struct { uint32_t seq; char *json; uint8_t slot, tries, strikes; } out_t;
+static out_t outbox[OUTBOX_MAX];
 static int outbox_n;
+static uint32_t outbox_seq;          /* the next event's number */
+int hal_unsent(void) { return atomic_load(&unsent_n); }
 
-static void outbox_save(void)
+static void outbox_keep(const out_t *o)
 {
-    cJSON *a = cJSON_CreateArray();
-    for (int i = 0; i < outbox_n; i++) cJSON_AddItemToArray(a, cJSON_CreateString(outbox[i]));
-    char *s = cJSON_PrintUnformatted(a);
-    if (s) { hal_store_set("outbox", s); cJSON_free(s); }
-    cJSON_Delete(a);
+    if (!nvs) return;
+    char key[8];
+    snprintf(key, sizeof key, "ob%02u", (unsigned)o->slot);
+    size_t n = strlen(o->json) + 12;
+    char *v = malloc(n);
+    if (!v) return;
+    snprintf(v, n, "%u|%s", (unsigned)o->seq, o->json);
+    if (nvs_set_str(nvs, key, v) == ESP_OK) nvs_commit(nvs);
+    else ESP_LOGW(TAG, "could not keep an event for later");
+    free(v);
+}
+
+/* A key no waiting event uses (there is always one: at most OUTBOX_MAX - 1 wait when this is asked). */
+static uint8_t outbox_free_slot(void)
+{
+    for (uint8_t s = 0; s < OUTBOX_MAX; s++) {
+        bool used = false;
+        for (int i = 0; i < outbox_n && !used; i++) used = outbox[i].slot == s;
+        if (!used) return s;
+    }
+    return 0;
+}
+
+static void outbox_drop(int i)
+{
+    char key[8];
+    snprintf(key, sizeof key, "ob%02u", (unsigned)outbox[i].slot);
+    if (nvs && nvs_erase_key(nvs, key) == ESP_OK) nvs_commit(nvs);
+    free(outbox[i].json);
+    memmove(outbox + i, outbox + i + 1, sizeof(out_t) * (size_t)(outbox_n - i - 1));
+    outbox_n--;
+    atomic_fetch_sub(&unsent_n, 1);
+}
+
+/* One more to send (hal_send counted it already). Full: the oldest gives way. */
+static void outbox_add(char *json)
+{
+    if (outbox_n == OUTBOX_MAX) outbox_drop(0);
+    outbox[outbox_n] = (out_t){ .seq = outbox_seq++, .json = json, .slot = outbox_free_slot() };
+    outbox_keep(&outbox[outbox_n++]);
+}
+
+static int out_cmp(const void *a, const void *b)
+{
+    uint32_t x = ((const out_t *)a)->seq, y = ((const out_t *)b)->seq;
+    return x < y ? -1 : x > y;
 }
 
 static void outbox_load(void)
 {
     static char buf[3800];
-    if (!hal_store_get("outbox", buf, sizeof buf)) return;
-    cJSON *a = cJSON_Parse(buf);
-    const cJSON *it;
-    cJSON_ArrayForEach(it, a) if (cJSON_IsString(it) && outbox_n < OUTBOX_MAX) outbox[outbox_n++] = strdup(it->valuestring);
-    cJSON_Delete(a);
+    if (hal_store_get("outbox", buf, sizeof buf)) {
+        /* the old single list, once: its events move into keys of their own */
+        cJSON *a = cJSON_Parse(buf);
+        const cJSON *it;
+        cJSON_ArrayForEach(it, a) {
+            if (!cJSON_IsString(it) || outbox_n >= OUTBOX_MAX) continue;
+            char *j = strdup(it->valuestring);
+            if (!j) break;
+            outbox[outbox_n] = (out_t){ .seq = outbox_seq++, .json = j, .slot = (uint8_t)outbox_n };
+            outbox_keep(&outbox[outbox_n++]);
+        }
+        cJSON_Delete(a);
+        if (nvs && nvs_erase_key(nvs, "outbox") == ESP_OK) nvs_commit(nvs);
+    } else {
+        for (int k = 0; k < OUTBOX_MAX && nvs; k++) {
+            char key[8];
+            snprintf(key, sizeof key, "ob%02d", k);
+            size_t n = sizeof buf;
+            if (nvs_get_str(nvs, key, buf, &n) != ESP_OK) continue;
+            char *bar = strchr(buf, '|');
+            char *j = bar ? strdup(bar + 1) : NULL;
+            if (!j) continue;
+            outbox[outbox_n++] = (out_t){ .seq = (uint32_t)strtoul(buf, NULL, 10), .json = j, .slot = (uint8_t)k };
+        }
+        qsort(outbox, (size_t)outbox_n, sizeof(out_t), out_cmp);
+        if (outbox_n) outbox_seq = outbox[outbox_n - 1].seq + 1;
+    }
+    atomic_store(&unsent_n, outbox_n);
 }
 
 /* After the server fails to take one, the next try waits 20 s, then twice as long each time up to
- * 5 minutes (a server in trouble isn't asked every 20 s); something new the child does tries at once. */
+ * 5 minutes (a server in trouble isn't asked every 20 s); something new the child does tries at once.
+ *
+ * One event the server will never take must not hold back everything behind it (it did: oldest
+ * first, for ever). So: an answer that says "never" (a 4xx that is not about this handheld's token
+ * or the server being busy) drops the event. An answer that says "not now" (5xx) tries the next
+ * event too: if that one is taken, the server is fine and the first one is what it chokes on, a
+ * strike against it, and three strikes drop it. If the next one fails as well the server is down,
+ * and everything waits. An event the server has answered OUTBOX_TRIES times without taking is
+ * dropped whatever the answers were (about five hours). */
 #define OUTBOX_WAIT_MS 20000
 #define OUTBOX_WAIT_MAX_MS (5 * 60 * 1000)
+#define OUTBOX_STRIKES 3
+#define OUTBOX_TRIES 60
 static uint32_t outbox_wait_ms;
 static int64_t outbox_next_us;
 
 static void outbox_flush(void)
 {
     if (!CONFIG_MYTOKI_EVENTS_URL[0] || !wifi_up || !outbox_n || esp_timer_get_time() < outbox_next_us) return;
-    bool changed = false;
-    while (outbox_n) {
-        int st = http(CONFIG_MYTOKI_EVENTS_URL, outbox[0], NULL, NULL, false);
-        if (st < 200 || st >= 300) {
-            outbox_wait_ms = !outbox_wait_ms ? OUTBOX_WAIT_MS : outbox_wait_ms * 2 > OUTBOX_WAIT_MAX_MS ? OUTBOX_WAIT_MAX_MS : outbox_wait_ms * 2;
-            outbox_next_us = esp_timer_get_time() + (int64_t)outbox_wait_ms * 1000;
-            break;
+    int stuck = -1;   /* one the server answered "not now" to, while we see whether the next is taken */
+    bool failed = false;
+    for (int i = 0; i < outbox_n && !failed; ) {
+        int st = http(CONFIG_MYTOKI_EVENTS_URL, outbox[i].json, NULL, NULL, false);
+        if (st >= 200 && st < 300) {
+            outbox_drop(i);
+            if (stuck >= 0) {   /* the server is fine: the one before is what it can't take */
+                if (++outbox[stuck].strikes >= OUTBOX_STRIKES) {
+                    ESP_LOGW(TAG, "an event the server keeps refusing is dropped: %s", outbox[stuck].json);
+                    outbox_drop(stuck);
+                    i--;
+                }
+                stuck = -1;
+            }
+            continue;
         }
-        outbox_wait_ms = 0;
-        free(outbox[0]);
-        memmove(outbox, outbox + 1, sizeof(char *) * (size_t)--outbox_n);
-        changed = true;
+        bool never = st >= 400 && st < 500 && st != 401 && st != 403 && st != 408 && st != 429;
+        if (never || (st >= 400 && ++outbox[i].tries >= OUTBOX_TRIES)) {
+            ESP_LOGW(TAG, "an event the server will not take (HTTP %d) is dropped: %s", st, outbox[i].json);
+            outbox_drop(i);
+            continue;
+        }
+        if (st >= 500 && stuck < 0 && i + 1 < outbox_n) { stuck = i++; continue; }   /* is it this one, or the server? */
+        failed = true;
     }
-    if (changed) outbox_save();
+    if (failed || stuck >= 0) {
+        outbox_wait_ms = !outbox_wait_ms ? OUTBOX_WAIT_MS : outbox_wait_ms * 2 > OUTBOX_WAIT_MAX_MS ? OUTBOX_WAIT_MAX_MS : outbox_wait_ms * 2;
+        outbox_next_us = esp_timer_get_time() + (int64_t)outbox_wait_ms * 1000;
+    } else outbox_wait_ms = 0;
 }
 
 /* ================================================================ the last day, kept */
@@ -525,10 +744,12 @@ static void plan_cache_load(void)
     ESP_LOGI(TAG, "kept day: %u bytes", (unsigned)h.len);
 }
 
-/* Written only when the day has changed (a few times a day): erasing stalls the screen a moment. */
+/* Written only when the day has changed, and only by the net task (plan_cache_tick): erasing stalls
+ * the screen a moment. */
 static void plan_cache_save(void)
 {
     const esp_partition_t *pt = plan_partition();
+    if (!day_body) return;
     uint32_t hash = fnv1a(day_body, day_len);
     if (!pt || hash == day_saved_hash || sizeof(plan_head_t) + day_len > pt->size) return;
     plan_head_t h = { .magic = PLAN_MAGIC, .len = (uint32_t)day_len, .hash = hash };
@@ -538,6 +759,28 @@ static void plan_cache_save(void)
     /* the header last: a write cut short leaves no header, so no half a day */
     if (esp_partition_write(pt, sizeof h, day_body, day_len) == ESP_OK && esp_partition_write(pt, 0, &h, sizeof h) == ESP_OK)
         day_saved_hash = hash;
+}
+
+/* A changed day is not written the moment it arrives: that is most often seconds after the child
+ * pressed Done (their Done changes the day), and the erase froze the celebration. It waits for the
+ * screen to go dark (put down: nothing is being drawn), and is written within 10 minutes whatever
+ * happens, for a MyToki that is never put down. A restart meanwhile loses only this copy: the day is
+ * asked for again, and the copy from before (if any) still stands in until the server answers.
+ * Called by the net task each time round (every 5 s at most, and at once when the screen goes dark). */
+#define PLAN_SAVE_MAX_US (10 * 60 * 1000000LL)
+static int64_t plan_save_since_us;   /* when the day first differed from the kept copy; 0: nothing waits */
+
+static void plan_cache_later(void)
+{
+    if (!plan_save_since_us) plan_save_since_us = esp_timer_get_time() | 1;   /* (never 0) */
+}
+
+static void plan_cache_tick(void)
+{
+    if (!plan_save_since_us) return;
+    if (!screen_dark && esp_timer_get_time() - plan_save_since_us < PLAN_SAVE_MAX_US) return;
+    plan_save_since_us = 0;   /* whether or not it worked: the next changed day tries again */
+    plan_cache_save();
 }
 
 /* The kept day to the app, once, while it has none and the clock can tell whether it's today's. */
@@ -551,17 +794,21 @@ static void plan_cache_offer(void)
     }
 }
 
-/* How often the quick look (below) asks, balanced against the battery: the radio is what drains it.
- * On the charger every 5 s; in a hand (the screen on) every 10 s; dark every 2 minutes, every 10 at
- * night while the child sleeps (picked up, it looks at once); on a low battery once a minute at most. */
+/* How often the quick look (below) asks, balanced against the battery and the server: the radio is
+ * what drains the one, and every look is a query on the other. The screen on: every 10 s in a hand,
+ * every 5 s on the charger (power doesn't matter there). Dark: every 2 minutes, every 10 at night
+ * while the child sleeps, on the charger too. It used to be every 5 s on the charger whatever the
+ * screen did, so a MyToki charging by the bed asked all night, about 10,000 times a day each, with
+ * nobody looking: more than the database can take from many of them. Picked up, it looks at once
+ * (hal_screen). Off the charger on a low battery: once a minute at most. */
 static volatile bool night;
 void hal_set_night(bool is_night) { night = is_night; }
 
 static uint32_t look_every_ms(void)
 {
-    if (bat_plugged) return 5000;
-    uint32_t ms = !screen_dark ? 10000 : night ? 10 * 60000 : 2 * 60000;
-    return bat_percent <= 15 && ms < 60000 ? 60000 : ms;
+    bool plugged = bat_plugged;
+    uint32_t ms = !screen_dark ? (plugged ? 5000 : 10000) : night ? 10 * 60000 : 2 * 60000;
+    return !plugged && bat_percent <= 15 && ms < 60000 ? 60000 : ms;
 }
 
 /* The app asks for the day every 30 s. While the quick look has just found nothing new, the kept day
@@ -605,7 +852,7 @@ static void fetch_day(bool changed)
             snprintf(day_etag, sizeof day_etag, "%s", got_etag);
         }
         with_lock_day(b.buf, b.len);
-        if (keep) plan_cache_save();
+        if (keep) plan_cache_later();
     } else {
         ESP_LOGW(TAG, "day plan: HTTP %d", st);
         plan_cache_offer();   /* the server's answer may have set the clock */
@@ -679,25 +926,73 @@ static void net_task(void *arg)
         power_poll();
         if (xQueueReceive(net_q, &m, pdMS_TO_TICKS(LOOK_MS)) == pdTRUE) {
             if (m.kind == 0) fetch_day(false);
-            else if (m.json) {
-                if (outbox_n == OUTBOX_MAX) { free(outbox[0]); memmove(outbox, outbox + 1, sizeof(char *) * (OUTBOX_MAX - 1)); outbox_n--; }
-                outbox[outbox_n++] = m.json;
-                outbox_save();
+            else if (m.kind == 1 && m.json) {
+                outbox_add(m.json);
                 outbox_next_us = 0;
             }
         }
+        plan_cache_tick();
         outbox_flush();
         quick_look();
+        plan_cache_tick();   /* the look may have brought a new day, with the screen dark already */
     }
+}
+
+/* Out of reach of its Wi-Fi (school, the car, a weekend away): it used to ask again the moment each
+ * try failed, so the radio searched without a pause and the chip never slept, for as long as it was
+ * away (audit, 2026-12-17). Now the first try is at once (a blip), then it waits 5 s, 10 s, 20 s ...
+ * up to 5 minutes between tries. Picked up (the screen comes on), it tries at once. */
+#define WIFI_RETRY_MS 5000
+#define WIFI_RETRY_MAX_MS (5 * 60 * 1000)
+static esp_timer_handle_t wifi_retry;
+static volatile uint32_t wifi_wait_ms;   /* the wait before the next try; 0: straight away */
+static volatile bool wifi_trying;        /* a try is under way, or it has joined: until it drops */
+
+static void wifi_later(uint32_t ms)
+{
+    if (!wifi_retry) return;
+    esp_timer_stop(wifi_retry);
+    esp_timer_start_once(wifi_retry, (uint64_t)ms * 1000);
+}
+
+static void wifi_try(void)
+{
+    if (wifi_trying) return;
+    wifi_trying = true;
+    if (esp_wifi_connect() == ESP_OK) return;
+    wifi_trying = false;   /* it would not even start: again in half a minute, rather than never */
+    wifi_later(30000);
+}
+
+static void wifi_retry_cb(void *arg)
+{
+    (void)arg;
+    if (!wifi_up) wifi_try();
+}
+
+static void wifi_hurry(void)
+{
+    if (!wifi_started || wifi_up || wifi_trying) return;   /* joined, or trying already */
+    if (wifi_retry) esp_timer_stop(wifi_retry);
+    wifi_wait_ms = WIFI_RETRY_MS;
+    wifi_try();
 }
 
 static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg; (void)data;
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) esp_wifi_connect();
-    else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) { wifi_up = false; esp_wifi_connect(); }
-    else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) wifi_try();
+    else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        wifi_up = false;
+        wifi_trying = false;
+        uint32_t wait = wifi_wait_ms;
+        wifi_wait_ms = !wait ? WIFI_RETRY_MS : wait * 2 > WIFI_RETRY_MAX_MS ? WIFI_RETRY_MAX_MS : wait * 2;
+        if (!wait || !wifi_retry) wifi_try();
+        else wifi_later(wait);
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         wifi_up = true;
+        wifi_wait_ms = 0;
+        if (wifi_retry) esp_timer_stop(wifi_retry);
         ESP_LOGI(TAG, "online");
         hal_request_day();
     }
@@ -717,6 +1012,8 @@ static void wifi_start(void)
     esp_netif_create_default_wifi_sta();
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     esp_wifi_init(&cfg);
+    const esp_timer_create_args_t retry = { .callback = wifi_retry_cb, .name = "wifi-retry" };
+    if (esp_timer_create(&retry, &wifi_retry) != ESP_OK) wifi_retry = NULL;   /* without it: straight back, as before */
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL);
     wifi_config_t wc = { 0 };
@@ -899,9 +1196,16 @@ static const note_t SOUNDS[][4] = {
 static volatile uint8_t volume_want = 34;   /* the pull-down's sound slider; the sound task applies it */
 void hal_set_volume(uint8_t percent) { volume_want = percent > 100 ? 100 : percent; }
 
+/* The morning alarm and "Ring MyToki now" are a grown-up's, not the slider's: they never play more
+ * quietly than a new MyToki's level, and they play with the sound turned right down too (the slider
+ * at 0 used to silence the alarm; audit, 2026-12-17). A grown-up turns the alarm itself off in the app. */
+#define ALARM_FLOOR 34
+static bool is_alarm(hal_sound_t s) { return s == HAL_SOUND_ALARM || s == HAL_SOUND_ALARM_SOFT || s == HAL_SOUND_ALARM_MID; }
+static uint8_t volume_for(hal_sound_t s) { return is_alarm(s) && volume_want < ALARM_FLOOR ? ALARM_FLOOR : volume_want; }
+
 void hal_play(hal_sound_t s)
 {
-    if (!sound_q || !volume_want) return;
+    if (!sound_q || !volume_for(s)) return;
     /* a game's little sounds come fast: one waiting already is enough, so they never fall behind */
     if (s >= HAL_SOUND_POP && uxQueueMessagesWaiting(sound_q) > 0) return;
     xQueueSend(sound_q, &s, 0);
@@ -1126,14 +1430,14 @@ static void sound_task(void *arg)
             if (open) { esp_codec_dev_close(spk); open = false; }   /* quiet: codec, amplifier and channel off */
             continue;
         }
-        if (!pcm || (s >= sizeof SOUNDS / sizeof SOUNDS[0] && s != SOUND_VOICE) || !volume_want) continue;
+        if (!pcm || (s >= sizeof SOUNDS / sizeof SOUNDS[0] && s != SOUND_VOICE) || !volume_for(s)) continue;
         if (!open) {
             i2s_channel_enable(spk_tx);   /* the codec layer turns it off first to set it up, and logs an error if it was never on */
             if (esp_codec_dev_open(spk, &fs) != ESP_CODEC_DEV_OK) continue;
             open = true;
             volume_now = 0;
         }
-        if (volume_now != volume_want) { volume_now = volume_want; esp_codec_dev_set_out_vol(spk, volume_now); }
+        if (volume_now != volume_for(s)) { volume_now = volume_for(s); esp_codec_dev_set_out_vol(spk, volume_now); }
         if (s == SOUND_VOICE) { voice_say(spk); continue; }
         int end_ms = 0;
         for (int k = 0; k < 4; k++) if (SOUNDS[s][k].f > 0 && SOUNDS[s][k].at + SOUNDS[s][k].dur > end_ms) end_ms = SOUNDS[s][k].at + SOUNDS[s][k].dur;
@@ -1659,6 +1963,11 @@ void hal_esp32_init(void)
         nvs_flash_init();
     }
     nvs_open("mytoki", NVS_READWRITE, &nvs);
+    /* saving a moment later (hal_store_set); without these it saves at once, as before */
+    store_mx = xSemaphoreCreateMutex();
+    store_io = xSemaphoreCreateMutex();
+    if (!store_mx || !store_io) { ESP_LOGW(TAG, "no memory to save later: saving at once"); store_mx = NULL; }
+    else esp_register_shutdown_handler(store_flush);
     setenv("TZ", CONFIG_MYTOKI_TIMEZONE, 1);
     tzset();
     /* the chip keeps its clock through a reset, so a demo start time is applied on every boot (and
@@ -1694,6 +2003,12 @@ void hal_esp32_start(void)
     }
     xTaskCreate(button_task, "mytoki-button", 4096, NULL, 5, NULL);
     xTaskCreate(net_task, "mytoki-net", 12288, NULL, 4, NULL);
+    /* below everything else: it writes when nothing else wants the chip. Its stack is internal RAM
+     * (a task that writes flash can't have it in PSRAM). Without it, saving is at once, as before. */
+    if (store_mx && xTaskCreate(store_task, "mytoki-store", 4096, NULL, 1, &store_th) != pdPASS) {
+        ESP_LOGW(TAG, "no memory for the saving task: saving at once");
+        store_th = NULL;
+    }
     if (sound_q) xTaskCreate(sound_task, "mytoki-sound", 8192, NULL, 3, NULL);
 #ifdef CONFIG_MYTOKI_IMU
     xTaskCreate(motion_task, "mytoki-motion", 3072, NULL, 4, NULL);

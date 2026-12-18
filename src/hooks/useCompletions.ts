@@ -25,6 +25,26 @@ export const fetchCompletionFor = async (taskId: string, date: string): Promise<
   return (data as TaskCompletion | null) ?? null;
 };
 
+/**
+ * Give the stars for one finished task and pay them, in one database step
+ * (give_completion_stars). Only succeeds while none have been given, so two
+ * grown-ups (or a double tap) can't give twice: resolves false then. The one
+ * path for it, used by the day page and the dashboard's "Waiting for you".
+ */
+export const giveCompletionStars = async (childId: string | undefined, completionId: string, stars: number, note?: string): Promise<boolean> => {
+  const { data, error } = await supabase.rpc('give_completion_stars', {
+    p_completion_id: completionId,
+    p_stars: stars,
+  });
+  if (error) throw error;
+  if (data === null) return false;
+  if (childId) {
+    broadcastCoins({ childId, balance: data as number });
+    await sendParentNote(childId, note, { kind: 'star', stars });
+  }
+  return true;
+};
+
 export const useCompletions = (childId?: string) => {
   const [completions, setCompletions] = useState<TaskCompletion[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,8 +74,8 @@ export const useCompletions = (childId?: string) => {
     } catch (error) {
       console.error('Error fetching completions:', error);
       toast({
-        title: "Error",
-        description: "Failed to load task completions",
+        title: "Couldn't load what is done today",
+        description: "Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -129,8 +149,8 @@ export const useCompletions = (childId?: string) => {
     } catch (error) {
       console.error('Error toggling completion:', error);
       toast({
-        title: "Error",
-        description: "Failed to update task completion",
+        title: "Couldn't mark that done",
+        description: "Please try again.",
         variant: "destructive",
       });
       return null;
@@ -146,17 +166,8 @@ export const useCompletions = (childId?: string) => {
    * tells the child why; it shows on their screen once.
    */
   const giveStars = async (completionId: string, stars: number, note?: string): Promise<boolean> => {
-    const { data, error } = await supabase.rpc('give_completion_stars', {
-      p_completion_id: completionId,
-      p_stars: stars,
-    });
-    if (error) throw error;
-    if (data === null) return false;
+    if (!(await giveCompletionStars(childId, completionId, stars, note))) return false;
     setCompletions(prev => prev.map(c => (c.id === completionId ? { ...c, coins_earned: stars } : c)));
-    if (childId) {
-      broadcastCoins({ childId, balance: data as number });
-      await sendParentNote(childId, note, { kind: 'star', stars });
-    }
     return true;
   };
 

@@ -121,3 +121,6 @@ bool day_parse(const char *json, size_t len, day_plan_t *out);
 int day_parse_hhmm(const char *s);
 
 int day_task_index(const day_plan_t *p, const char *id);
+
+/* The tasks back in order of their start (after one was moved). */
+void day_sort(day_plan_t *p);

@@ -54,7 +54,7 @@ const ChildrenTogether = () => {
     : children
   ).slice(0, MAX_TOGETHER);
 
-  if (kids.length === 0) return <Navigate to="/" replace />;
+  if (kids.length === 0) return <Navigate to="/kids" replace />;
   if (kids.length === 1) return <Navigate to={`/child/${kids[0].id}`} replace />;
 
   // Columns share the screen evenly; the ones that don't fit are a swipe away.

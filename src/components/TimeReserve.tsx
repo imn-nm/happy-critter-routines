@@ -41,7 +41,7 @@ export default function TimeReserve({ reserve, picture = false }: { reserve: Tim
         </p>
       ) : (
         <p className="text-14 text-focus-muted">
-          <span className="font-medium text-focus-text">{reserve.name}</span> — {minutes}m left
+          <span className="font-medium text-focus-text">{reserve.name}</span> · {minutes}m left
         </p>
       )}
       <p className={picture ? "sr-only" : "min-h-5 text-12 text-focus-muted text-center"} role="status" aria-live="polite">

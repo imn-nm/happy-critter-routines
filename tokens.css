@@ -70,6 +70,7 @@
   --focus-lime: #dcef70;
   --focus-pink: #eab5de;
   --focus-amber: #fab047;
+  --focus-star: #ffcd4d;    /* reward stars only (same amber as the MyToki's stars) */
   --focus-coral: #ff8f91;
   --focus-alert: #ff6ad5;
   --focus-iris: #879bff;
@@ -86,6 +87,7 @@
   --focus-lime-rgb: 220 239 112;
   --focus-pink-rgb: 234 181 222;
   --focus-amber-rgb: 250 176 71;
+  --focus-star-rgb: 255 205 77;
   --focus-coral-rgb: 255 143 145;
   --focus-alert-rgb: 255 106 213;
   --focus-iris-rgb: 135 155 255;

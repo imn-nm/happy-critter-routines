@@ -141,7 +141,7 @@ const Login = () => {
                 className="w-full min-h-11 text-13 text-center"
               >
                 <span className="text-focus-muted">Forgot password?</span>{' '}
-                <span className="text-focus-lavender font-semibold hover:underline">Set One</span>
+                <span className="text-focus-lavender font-semibold hover:underline">Set one</span>
                 <span className="block text-12 text-focus-muted mt-0.5">
                   Set one to enable email sign-in.
                 </span>
@@ -154,16 +154,16 @@ const Login = () => {
               className="w-full min-h-11 text-13 text-center"
             >
               {mode === 'reset' ? (
-                <span className="text-focus-lavender font-semibold hover:underline">Back to Sign In</span>
+                <span className="text-focus-lavender font-semibold hover:underline">Back to sign in</span>
               ) : mode === 'signin' ? (
                 <>
                   <span className="text-focus-muted">Don't have an account?</span>{' '}
-                  <span className="text-focus-lavender font-semibold hover:underline">Sign Up</span>
+                  <span className="text-focus-lavender font-semibold hover:underline">Sign up</span>
                 </>
               ) : (
                 <>
                   <span className="text-focus-muted">Already have an account?</span>{' '}
-                  <span className="text-focus-lavender font-semibold hover:underline">Sign In</span>
+                  <span className="text-focus-lavender font-semibold hover:underline">Sign in</span>
                 </>
               )}
             </button>

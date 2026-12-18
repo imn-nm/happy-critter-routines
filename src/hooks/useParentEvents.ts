@@ -65,7 +65,7 @@ export const useParentEvents = (childId?: string) => {
     },
     onError: (error) => {
       console.error('Error creating parent event:', error);
-      toast.error('Failed to add event. Please try again.');
+      toast.error("Couldn't add the event. Please try again.");
     },
   });
 
@@ -87,7 +87,7 @@ export const useParentEvents = (childId?: string) => {
     },
     onError: (error) => {
       console.error('Error updating parent event:', error);
-      toast.error('Failed to update event. Please try again.');
+      toast.error("Couldn't update the event. Please try again.");
     },
   });
 
@@ -103,7 +103,7 @@ export const useParentEvents = (childId?: string) => {
     },
     onError: (error) => {
       console.error('Error deleting parent event:', error);
-      toast.error('Failed to delete event. Please try again.');
+      toast.error("Couldn't delete the event. Please try again.");
     },
   });
 

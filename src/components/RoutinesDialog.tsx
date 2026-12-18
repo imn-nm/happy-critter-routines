@@ -89,7 +89,7 @@ const RoutinesDialog = ({ open, onOpenChange, child, tasks, otherChildren, onCha
               </div>
 
               {routines.length === 0 ? (
-                <p className="text-13 text-focus-muted">{child.name} has no routines yet. Start with one below.</p>
+                <p className="text-13 text-focus-muted">No routines yet. Start with one below.</p>
               ) : (
                 <ul className="flex flex-col gap-sp-3">
                   {routines.map(routine => {
@@ -198,7 +198,7 @@ const RoutinesDialog = ({ open, onOpenChange, child, tasks, otherChildren, onCha
                 onChanged();
               }}
             >
-              Keep Its Tasks
+              Keep its tasks
             </AlertDialogAction>
             <AlertDialogAction
               className="bg-focus-coral text-focus-bg hover:bg-focus-coral/90"
@@ -208,7 +208,7 @@ const RoutinesDialog = ({ open, onOpenChange, child, tasks, otherChildren, onCha
                 onChanged();
               }}
             >
-              Remove Tasks Too
+              Remove tasks too
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -272,11 +272,11 @@ function PackPreview({ pack, child, tasks, routines, onBack, onAdded }: {
       <div>
         <DialogTitle className="text-20">{pack.name}</DialogTitle>
         <DialogDescription className="text-13 text-focus-muted mt-1">
-          {pack.description} Untick anything {child.name} doesn't need; each task starts right after the one before it.
+          {pack.description} Untick anything they don't need; each task starts right after the one before it.
         </DialogDescription>
       </div>
       {alreadyAdded && (
-        <p className="text-12 text-focus-amber -mt-2">{child.name} already has a {pack.name} routine. Adding it again makes a second one.</p>
+        <p className="text-12 text-focus-amber -mt-2">They already have a {pack.name} routine. Adding it again makes a second one.</p>
       )}
       <div role="radiogroup" aria-label="Repeats" className="grid grid-cols-2 gap-1 bg-focus-surface rounded-full p-1">
         {([["school", "School Days"], ["every", "Every Day"]] as const).map(([mode, label]) => (
@@ -315,7 +315,7 @@ function PackPreview({ pack, child, tasks, routines, onBack, onAdded }: {
                     {details.steps.length ? ` · ${details.steps.length}-step checklist` : ""}
                   </span>
                   {already && on && (
-                    <span className="block text-12 text-focus-amber">{child.name} already has a {t.name}. Untick it if this would double up.</span>
+                    <span className="block text-12 text-focus-amber">They already have a {t.name}. Untick it if this would double up.</span>
                   )}
                 </span>
               </label>

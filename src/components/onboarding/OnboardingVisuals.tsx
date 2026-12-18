@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Clock, ListChecks, Puzzle, RefreshCw, Star } from "lucide-react";
+import { Check, Clock, Flag, ListChecks, Puzzle, RefreshCw, Star } from "lucide-react";
 import CritterPet from "@/components/critters/CritterPet";
 import SpritePet from "@/components/pets/SpritePet";
 import WormTimer from "@/components/WormTimer";
@@ -314,7 +314,7 @@ export function WormVisual() {
         </DemoRing>
         <div className="rounded-[18px] border border-focus-amber/40 bg-focus-surface px-3 py-2 text-left">
           <div className="flex items-center gap-1.5 text-14 font-medium text-focus-text">
-            <Star className="w-4 h-4 text-focus-amber fill-focus-amber" strokeWidth={0} />
+            <Flag className="w-4 h-4 text-focus-amber fill-focus-amber" strokeWidth={2} />
             Homework
           </div>
           <div className="mt-1 flex items-center gap-1 text-12 text-focus-amber">
@@ -342,7 +342,7 @@ export function WormVisual() {
           <WormTimer progress={late / FUN_MIN} />
         </div>
         <p className="text-12 text-focus-muted">
-          <span className="font-medium text-focus-text">Gaming</span> — {FUN_MIN - late}m left
+          <span className="font-medium text-focus-text">Gaming</span> · {FUN_MIN - late}m left
         </p>
       </motion.div>
     </div>
@@ -471,7 +471,7 @@ export function RewardsVisual() {
             </span>
             <span className="flex-1 text-14 font-medium text-focus-text">Park trip</span>
             <span className="flex items-center gap-0.5 text-13 font-bold text-focus-text">
-              <Star className="w-3.5 h-3.5 text-focus-lime fill-focus-lime" strokeWidth={0} />
+              <Star className="w-3.5 h-3.5 text-focus-star fill-focus-star" strokeWidth={0} />
               {GOAL}
             </span>
           </div>
@@ -514,7 +514,7 @@ export function RewardsVisual() {
             {giving && (
               <motion.span
                 key={step}
-                className="absolute left-1/2 -top-2 -ml-1.5 text-focus-lime text-14"
+                className="absolute left-1/2 -top-2 -ml-1.5 text-focus-star text-14"
                 initial={{ y: 0, opacity: 1, scale: 0.8 }}
                 animate={{ y: -30, opacity: 0, scale: 1.3 }}
                 exit={{ opacity: 0 }}

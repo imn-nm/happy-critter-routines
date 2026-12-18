@@ -13,8 +13,8 @@ const NotFound = () => {
           There's nothing at this address. Let's get you back to somewhere useful.
         </p>
         <div className="flex flex-col sm:flex-row gap-sp-2 w-full sm:w-auto">
-          <Button variant="primary" size="md" onClick={() => navigate("/")}>Kids' Screen</Button>
-          <Button variant="secondary" size="md" onClick={() => navigate("/parent")}>Parent Dashboard</Button>
+          <Button variant="primary" size="md" onClick={() => navigate("/kids")}>Kids' screen</Button>
+          <Button variant="secondary" size="md" onClick={() => navigate("/parent")}>Parent dashboard</Button>
         </div>
       </div>
     </div>

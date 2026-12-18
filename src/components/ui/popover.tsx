@@ -3,7 +3,7 @@ import * as PopoverPrimitive from "@radix-ui/react-popover"
 
 import { cn } from "@/lib/utils"
 import { AnimatePresence, motion } from "motion/react"
-import { scrimClass } from "@/lib/focusStyles"
+import { lightScrimClass } from "@/lib/focusStyles"
 import { overlayMotion, popoverMotion, useMotionPrefs } from "@/lib/motion"
 
 /**
@@ -45,14 +45,14 @@ const PopoverContent = React.forwardRef<
   const { t } = useMotionPrefs()
   return (
     <AnimatePresence>
-      {/* Backdrop behind the panel (Focus scrim), in its own portal: Radix
+      {/* A light dim behind the panel (no blur), in its own portal: Radix
           portals take a single child. Tapping it is an outside tap, so it
           closes the popover. */}
       {open && (
         <PopoverPrimitive.Portal key="scrim" forceMount>
           <motion.div
             aria-hidden
-            className={cn("fixed inset-0 z-50 pointer-events-auto", scrimClass)}
+            className={cn("fixed inset-0 z-50 pointer-events-auto", lightScrimClass)}
             initial={overlayMotion.initial}
             animate={overlayMotion.animate}
             exit={overlayMotion.exit}

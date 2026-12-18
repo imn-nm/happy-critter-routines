@@ -99,6 +99,7 @@ static struct {
     char say[48], say_key[64];
     uint32_t say_until;
     int32_t free_window;
+    int32_t play_until_s;       /* a free or rest day: when this hour of Playtime is up (s of the day) */
     bool free_pet_view, reminded;
     uint32_t pet_view_at;       /* after a spin: when the result gives way to Biscuit playing (0 = none) */
     pet_activity_t free_act;
@@ -109,6 +110,8 @@ static struct {
     uint32_t refresh_ms, retry_ms;   /* the waits now: longer while the server fails, back to the start once it answers */
     uint32_t plan_hash;         /* the last day received, to skip one that hasn't changed */
     int32_t reapply_until_s;    /* until then (s of the day) a day is laid over again even unchanged: something done here is in its grace */
+    int32_t sync_hold_s;        /* until then what was done here stands: something has not reached the server, or only just has */
+    bool rolled;                /* the plan is an older day's carried on as today's (roll_plan): the server has not sent today */
     lv_obj_t *carousel, *pg_rewards, *pg_home, *pg_chores;
     int swipe_from;            /* the page a sideways swipe started on */
     bool swipe_pending;        /* ...and it is about to turn the carousel */
@@ -385,9 +388,14 @@ static void set_step(int f, int i, bool on)
 
 /* What the child did on this device today, laid over a fresh plan. A task done or a chore checked or
  * unchecked here counts only for SYNC_GRACE_S (the server may not have heard yet); after that the
- * plan says, so a grown-up undoing it in the app undoes it here too. Steps are only kept here. */
+ * plan says, so a grown-up undoing it in the app undoes it here too. Steps are only kept here.
+ * While anything is still waiting to be sent (hal_unsent), and SYNC_GRACE_S after, it all stands:
+ * the server cannot have it, so its plan must not undo it (a server that took the plan but not the
+ * events turned finished tasks back to "not done" after two minutes; audit, 2026-12-17). The same on
+ * a day the server has not sent at all (app.rolled). */
 static void apply_progress(day_plan_t *p, int32_t now_s)
 {
+    const bool hold = app.rolled || hal_unsent() > 0 || now_s < app.sync_hold_s;
     memset(app.ticks, 0, sizeof app.ticks);
     for (int i = 0; i < DAY_MAX_CHORES; i++) app.chore_at[i] = -1;
     app.steps_peek = -1;
@@ -406,7 +414,7 @@ static void apply_progress(day_plan_t *p, int32_t now_s)
         cJSON_ArrayForEach(it, cJSON_GetObjectItem(root, "done")) {
             int i = day_task_index(p, it->string);
             int32_t at = (int32_t)it->valuedouble;
-            if (i >= 0 && p->tasks[i].done_at < 0 && now_s - at < SYNC_GRACE_S) p->tasks[i].done_at = at;
+            if (i >= 0 && p->tasks[i].done_at < 0 && (hold || now_s - at < SYNC_GRACE_S)) p->tasks[i].done_at = at;
         }
         cJSON_ArrayForEach(it, cJSON_GetObjectItem(root, "steps")) {   /* (older: how many, in order) */
             int i = day_task_index(p, it->string), k = (int)it->valuedouble;
@@ -422,7 +430,7 @@ static void apply_progress(day_plan_t *p, int32_t now_s)
             for (int i = 0; i < p->nchores; i++) {
                 if (strcmp(p->chores[i].id, it->string)) continue;
                 app.chore_at[i] = (int32_t)at->valuedouble;
-                if (now_s - app.chore_at[i] < SYNC_GRACE_S) p->chores[i].done = cJSON_IsTrue(cJSON_GetObjectItem(it, "done"));
+                if (hold || now_s - app.chore_at[i] < SYNC_GRACE_S) p->chores[i].done = cJSON_IsTrue(cJSON_GetObjectItem(it, "done"));
             }
         }
         cJSON_ArrayForEach(it, cJSON_GetObjectItem(root, "asked"))
@@ -879,11 +887,14 @@ static void on_chore(int i)
     chores_page_render(app.plan, app.now_s / 60, app.plan->child.picture);
 }
 
-/* the task now tapped on the schedule: the sheet goes and the button's action happens at home */
+/* the task now tapped on the schedule: the sheet goes and the button's action happens at home. A tap
+ * is a press and a let-go, so where the button would finish the task it only shows "Hold to finish":
+ * with no let-go the ring filled by itself and the tap finished the task (audit, 2026-12-17). */
 static void on_sched_now(void)
 {
     overlays_close_all();
     mytoki_button();
+    mytoki_button_up();
 }
 
 /* a chore ticked (or unticked) from the schedule wheel */
@@ -1032,7 +1043,15 @@ static state_t derive(void)
         app.done_task = -1;
         logic_now(app.plan, app.now_s, &app.now);
     }
-    if (app.plan->rest_day) return ST_REST;
+    if (app.plan->rest_day) {
+        /* a rest day has no plans, but it still has a night: Goodnight from bedtime on, asleep until
+         * wake-up (it used to say "Cozy rest day", with Games, at three in the morning; audit, 2026-12-17) */
+        if (n->day_over) return ST_DAY_OVER;
+        for (int i = 0; i < app.plan->ntasks; i++)
+            if (app.plan->tasks[i].system == SYS_BEDTIME && app.now_s >= (int32_t)app.plan->tasks[i].start * 60) { app.focus = i; return ST_BEDTIME; }
+        if (n->before_wake) return ST_SLEEPY;
+        return ST_REST;
+    }
     if (n->day_over) return ST_DAY_OVER;
     /* the morning alarm: from wake-up until the button says I'm up. It rings for half an hour at
      * most, then waits quietly. Nobody pressed it by the time School (or whatever else holds its
@@ -1600,7 +1619,10 @@ static void build_view(home_view_t *v)
         snprintf(v->title, sizeof v->title, "Good morning!");
         v->title_big = true;   /* Figma Morning · Alarm: Big, the pill at the foot */
         v->below = BELOW_TIME;
-        fmt_clock(v->status, sizeof v->status, n->wake);
+        /* the pill says what to do, not the time again (the clock is at the top): nothing on this
+         * screen said the button means "I'm up" (audit, 2026-12-17). The pull down for five more
+         * minutes is still unsaid: where to say it is a design question. */
+        snprintf(v->status, sizeof v->status, "Press when you\xE2\x80\x99re up");
         snprintf(v->status_icon, sizeof v->status_icon, "alarm");
         v->mood = PET_MOOD_DROWSY;
         v->wake = true;
@@ -1830,10 +1852,12 @@ static void ping_stop(void)
 
 static void on_state_change(state_t from, state_t to)
 {
-    screen_wake();   /* something new to see (it goes off again if still put down) */
+    /* something new to see (it goes off again if still put down). Not from one night screen to the
+     * next (Goodnight's end, midnight): that lit a dark bedroom for ten seconds with nothing new. */
+    bool night_on = (from == ST_BEDTIME || from == ST_DAY_OVER || from == ST_SLEEPY) && (to == ST_DAY_OVER || to == ST_SLEEPY);
+    if (!night_on) screen_wake();
     speak_state(to);
     app.say[0] = 0; /* a new screen: Biscuit says something new, or nothing */
-    (void)from;
     if (to == ST_BEDTIME) hal_play(HAL_SOUND_BEDTIME);
     if (to == ST_ALARM) app.alarm_next_ms = app.alarm_ring_ms = now_ms();   /* the loop starts soft (tick) */
     if (to == ST_WELCOME || to == ST_SCHOOL_OFF) hal_play(HAL_SOUND_START);
@@ -1899,6 +1923,76 @@ static const char *sky_icon(void)
     return night ? "moon" : "sun";
 }
 
+/* ================================================================ a new day with no new plan */
+/* Midnight comes and the server can't be reached (no Wi-Fi overnight, the server down, a weekend
+ * away): the day MyToki has is yesterday's. It used to carry on as it was, yesterday's ticks still
+ * ticked and the morning already answered (audit, 2026-12-17). Now it is carried on as today's,
+ * clean: nothing done, nothing started, no free time given, and the wake-up and the alarm the plan
+ * gave for "tomorrow" (child.next_wake, next_alarm). The rows themselves are yesterday's, the best
+ * guess there is until the real day arrives and replaces all of it. A day kept from before a restart
+ * is taken the same way, up to KEPT_DAYS old (it used to be refused unless it was today's, which left
+ * "No internet" and no alarm). */
+#define KEPT_DAYS 7
+
+/* days since 1970 for "YYYY-MM-DD", to tell how old a day is */
+static int32_t date_days(const char *d)
+{
+    int y, m, dd;
+    if (sscanf(d, "%d-%d-%d", &y, &m, &dd) != 3 || m < 1 || m > 12) return 0;
+    y -= m <= 2;
+    int era = (y >= 0 ? y : y - 399) / 400;
+    int yoe = y - era * 400;
+    int doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1;
+    int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+static void roll_plan(day_plan_t *p, const char *today)
+{
+    int16_t wake = p->child.next_wake >= 0 ? p->child.next_wake : p->child.wake;
+    for (int i = 0; i < p->ntasks; i++) {
+        day_task_t *t = &p->tasks[i];
+        t->done_at = -1;
+        t->started_at = -1;
+        t->start = t->plan_start;
+        t->end = t->plan_end;
+        if (t->system == SYS_WAKE && wake >= 0 && wake != t->plan_start) {
+            int16_t len = (int16_t)(t->plan_end - t->plan_start);   /* the row keeps its length */
+            t->start = t->plan_start = wake;
+            t->end = t->plan_end = (int16_t)(wake + len);
+        }
+    }
+    day_sort(p);
+    for (int i = 0; i < p->nchores; i++) p->chores[i].done = false;
+    p->nfree = 0;
+    p->rest_day = false;
+    if (wake >= 0) p->child.wake = wake;
+    p->child.alarm = p->child.next_alarm;
+    snprintf(p->date, sizeof p->date, "%s", today);
+}
+
+/* The plan in hand is an older day's: carried on as today's, and what the child did then forgotten. */
+static void new_day_without_plan(void)
+{
+    roll_plan(app.plan, app.today);
+    app.rolled = true;
+    memset(app.ticks, 0, sizeof app.ticks);
+    for (int i = 0; i < DAY_MAX_CHORES; i++) app.chore_at[i] = -1;
+    app.steps_peek = app.auto_next = -1;
+    app.done_task = app.done_next = -1;
+    app.ready_task = -1;
+    app.alarm_ack = app.welcome_ack = false;
+    app.snoozes = 0;
+    app.snooze_until = 0;
+    app.imup_until = 0;
+    app.up_s = -1;
+    app.sync_hold_s = app.reapply_until_s = 0;
+    app.last_now_s = app.now_s;   /* midnight is not the clock jumping back */
+    app.school_task = -1;
+    for (int i = 0; i < app.plan->ntasks; i++) if (app.plan->tasks[i].system == SYS_SCHOOL) { app.school_task = i; break; }
+    save_progress();
+}
+
 static void tick(lv_timer_t *timer)
 {
     (void)timer;
@@ -1916,6 +2010,14 @@ static void tick(lv_timer_t *timer)
         if (!app.fetching && (int32_t)(now_ms() - app.retry_at) >= 0) on_retry(0);
         return;
     }
+    if (app.t.year >= 2024 && app.plan->date[0] && strcmp(app.plan->date, app.today) < 0) new_day_without_plan();
+    /* something done here has not reached the server: it stands until it has, and SYNC_GRACE_S more
+     * (the day that comes back first may have been built before it landed); then the plan is laid
+     * over once more, so what a grown-up changed meanwhile shows */
+    if (hal_unsent() > 0) {
+        app.sync_hold_s = app.now_s + SYNC_GRACE_S;
+        if (app.reapply_until_s < app.sync_hold_s + REFRESH_MS / 1000 * 2) app.reapply_until_s = app.sync_hold_s + REFRESH_MS / 1000 * 2;
+    }
     /* the clock jumped back (a simulator jump, or a correction). A moment already answered comes
      * round again only if the clock is now before it: back before wake-up, the morning starts over;
      * back before school ends, Welcome home is still to come. A correction of a few minutes after
@@ -1923,6 +2025,7 @@ static void tick(lv_timer_t *timer)
      * morning over, whatever the time; untouched-day checks, 2026-12-02). */
     if (app.now_s < app.last_now_s - 60) {
         bool changed = false;
+        app.sync_hold_s = app.reapply_until_s = 0;   /* they are times of the day: not past a jump back */
         if (app.now_s < (int32_t)app.now.wake * 60 && (app.alarm_ack || app.snoozes || app.snooze_until || app.imup_until)) {
             app.alarm_ack = false;
             app.snoozes = 0;
@@ -2004,7 +2107,17 @@ static void tick(lv_timer_t *timer)
         }
     }
     free_time_gift();   /* after the new window's reset above, so Biscuit's room stays */
-    if (play_is_open()) play_set_time_left(app.state == ST_FREE ? app.now.free_remaining - GET_READY_S : 0);
+    if (play_is_open()) {
+        /* free time: what is left of it. A free or rest day: what is left of this hour of play (it
+         * used to be 0, so Games on those days said "See you later!" at once; audit, 2026-12-17) */
+        int32_t left = 0;
+        if (app.state == ST_FREE) left = app.now.free_remaining - GET_READY_S;
+        else if (app.state == ST_FREE_DAY || app.state == ST_REST) {
+            left = app.play_until_s - app.now_s;
+            if (left > 3600) left = 0;   /* the clock went past midnight or jumped back */
+        }
+        play_set_time_left(left);
+    }
     if (reminder_is_open()) reminder_update(app.now.free_remaining);
 
     /* the alarm's phrase on a loop while it rings, soft at first, for half an hour after wake-up at most */
@@ -2251,8 +2364,8 @@ void mytoki_start(void)
     request_plan();
 }
 
-/* cached: the day kept from before a restart (the server can't be reached yet), taken only if it is
- * today's and there is no day yet */
+/* cached: the day kept from before a restart (the server can't be reached yet), taken only if there
+ * is no day yet and it is today's or one of the last KEPT_DAYS */
 static void take_day(const char *json, size_t len, bool cached)
 {
     hal_time_now(&app.t);
@@ -2271,12 +2384,14 @@ static void take_day(const char *json, size_t len, bool cached)
         if (!app.have_plan && !cached) system_show(SYS_SCREEN_ERROR, "The day plan from the server could not be read.", on_retry);
         return;
     }
-    if (cached) {
-        char today[11];
-        snprintf(today, sizeof today, "%04d-%02d-%02d", app.t.year, app.t.month, app.t.day);
-        if (app.have_plan || strcmp(p->date, today)) { lv_free(p); return; }
-    }
+    /* how old the day is by this clock: 0 today's; more, an older one to carry on as today's (roll_plan) */
+    char today[11];
+    snprintf(today, sizeof today, "%04d-%02d-%02d", app.t.year, app.t.month, app.t.day);
+    int age = p->date[0] && app.t.year >= 2024 ? (int)(date_days(today) - date_days(p->date)) : 0;
+    if (cached && (app.have_plan || age < 0 || age > KEPT_DAYS)) { lv_free(p); return; }
     if (!p->date[0]) snprintf(p->date, sizeof p->date, "%s", app.today);
+    app.rolled = age > 0;
+    if (app.rolled) roll_plan(p, today);
 #ifdef MYTOKI_NO_SCHOOL
     /* a test setting on the board (CONFIG_MYTOKI_NO_SCHOOL): the day runs as if there were no School */
     for (int i = 0; i < p->ntasks; ) {
@@ -2821,11 +2936,30 @@ void mytoki_open_playtime(void)
 {
     if (play_is_open()) return;
     if (app.state != ST_FREE && app.state != ST_FREE_DAY && app.state != ST_REST) return;
-    int32_t left = app.state != ST_FREE ? 3600 : app.now.free_remaining - GET_READY_S;   /* a free or rest day: an hour at a time */
-    if (left <= 0) return;
-    const day_task_t *nx = app.now.nupcoming ? &app.plan->tasks[app.now.upcoming[0]] : NULL;
+    int32_t left;
+    const day_task_t *nx = NULL;
     char at[8] = "";
-    if (nx) ui_fmt_time(at, sizeof at, nx->event_start >= 0 ? nx->event_start : app.now.start[app.now.upcoming[0]]);
+    if (app.state == ST_FREE) {
+        left = app.now.free_remaining - GET_READY_S;
+        if (app.now.nupcoming) {
+            nx = &app.plan->tasks[app.now.upcoming[0]];
+            ui_fmt_time(at, sizeof at, nx->event_start >= 0 ? nx->event_start : app.now.start[app.now.upcoming[0]]);
+        }
+    } else {
+        /* a free or rest day: an hour at a time, and never past bedtime. Nothing is next on those
+         * days (the plan's rows don't run), unless bedtime is what ends the play. */
+        left = 3600;
+        for (int i = 0; i < app.plan->ntasks; i++) {
+            const day_task_t *t = &app.plan->tasks[i];
+            int32_t until = (int32_t)t->start * 60 - app.now_s;
+            if (t->system != SYS_BEDTIME || until <= 0 || until > left) continue;
+            left = until;
+            nx = t;
+            ui_fmt_time(at, sizeof at, t->start);
+        }
+        app.play_until_s = app.now_s + left;
+    }
+    if (left <= 0) return;
     play_open(left, nx ? nx->title : "", nx ? nx->icon : "", at, app.plan->child.pet, on_outfit, on_character);
     if (app.state == ST_FREE) play_set_time_total(app.now.free_total - GET_READY_S);
 }

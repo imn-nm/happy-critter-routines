@@ -3,6 +3,11 @@ import { Slot } from "@radix-ui/react-slot"
 import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
+import { disabledFillClass } from "@/lib/focusStyles"
+
+// Filled buttons turn grey when disabled; the quiet ones just fade.
+const off = disabledFillClass
+const dim = "disabled:opacity-50"
 
 /**
  * Button — Focus design system ("Focus — Components" in Figma).
@@ -16,38 +21,40 @@ import { cn } from "@/lib/utils"
  *   - outline = transparent with a 1px raised border.
  *   - ghost = transparent, muted label, surface on hover.
  *   - destructive = coral.
+ *   - disabled: filled buttons become a grey surface with muted words (never
+ *     half-strength lime); outline, ghost and link fade.
  */
 const buttonVariants = cva(
-  "relative inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[14px] text-14 font-semibold ring-offset-focus-bg transition-colors duration-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 active:scale-[0.98]",
+  "relative inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[14px] text-14 font-semibold ring-offset-focus-bg transition-colors duration-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender focus-visible:ring-offset-2 disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 active:scale-[0.98]",
   {
     variants: {
       variant: {
         // Primary action — lime
-        default: "bg-focus-lime text-focus-bg hover:bg-focus-lime/90",
-        primary: "bg-focus-lime text-focus-bg hover:bg-focus-lime/90",
+        default: cn("bg-focus-lime text-focus-bg hover:bg-focus-lime/90", off),
+        primary: cn("bg-focus-lime text-focus-bg hover:bg-focus-lime/90", off),
         // Secondary — surface
         secondary:
-          "bg-focus-surface text-focus-muted hover:bg-focus-raised hover:text-focus-text",
+          cn("bg-focus-surface text-focus-muted hover:bg-focus-raised hover:text-focus-text", dim),
         // Outline — transparent with a 1px border
         outline:
-          "border border-focus-raised bg-transparent text-focus-text hover:border-focus-lavender hover:bg-focus-surface",
+          cn("border border-focus-raised bg-transparent text-focus-text hover:border-focus-lavender hover:bg-focus-surface", dim),
         accent:
-          "border border-focus-lime bg-transparent text-focus-lime hover:bg-focus-lime/10",
+          cn("border border-focus-lime bg-transparent text-focus-lime hover:bg-focus-lime/10", dim),
 
         // Status
-        destructive: "bg-focus-coral text-focus-bg hover:bg-focus-coral/90",
-        success: "bg-focus-mint text-focus-bg hover:bg-focus-mint/90",
-        warning: "bg-focus-amber text-focus-bg hover:bg-focus-amber/90",
+        destructive: cn("bg-focus-coral text-focus-bg hover:bg-focus-coral/90", off),
+        success: cn("bg-focus-mint text-focus-bg hover:bg-focus-mint/90", off),
+        warning: cn("bg-focus-amber text-focus-bg hover:bg-focus-amber/90", off),
 
         // Low emphasis
         ghost:
-          "bg-transparent text-focus-muted hover:bg-focus-surface hover:text-focus-text",
-        link: "text-focus-lavender underline-offset-4 hover:underline",
+          cn("bg-transparent text-focus-muted hover:bg-focus-surface hover:text-focus-text", dim),
+        link: cn("text-focus-lavender underline-offset-4 hover:underline", dim),
 
         // Legacy gradient variants — now flat so old call sites still work
-        gradient: "bg-focus-lime text-focus-bg hover:bg-focus-lime/90",
+        gradient: cn("bg-focus-lime text-focus-bg hover:bg-focus-lime/90", off),
         gradientSecondary:
-          "bg-focus-surface text-focus-muted hover:bg-focus-raised hover:text-focus-text",
+          cn("bg-focus-surface text-focus-muted hover:bg-focus-raised hover:text-focus-text", dim),
       },
       size: {
         sm: "min-h-11 h-11 px-4 [&_svg]:size-4",

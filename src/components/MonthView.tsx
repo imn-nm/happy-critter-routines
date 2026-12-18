@@ -10,7 +10,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { EditButton, DeleteButton } from '@/components/IconActionButtons';
-import { ChevronLeft, ChevronRight, RotateCcw, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Flag, RotateCcw } from 'lucide-react';
 import { formatTime12 } from '@/utils/formatTime';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMonths, isSameDay, isSameMonth, getDay } from 'date-fns';
 import { Child } from '@/hooks/useChildren';
@@ -609,7 +609,7 @@ const MonthView = ({
                         {item.title}
                       </span>
                       {item.important && (
-                        <Star className="w-3.5 h-3.5 shrink-0 text-focus-amber fill-focus-amber" strokeWidth={0} aria-label="Important" />
+                        <Flag className="w-3.5 h-3.5 shrink-0 text-focus-amber fill-focus-amber" strokeWidth={2} aria-label="Must finish" />
                       )}
                     </span>
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -681,7 +681,7 @@ const MonthView = ({
         <div className="h-px w-full bg-focus-bg" aria-hidden />
 
         <div className="flex flex-col gap-sp-2">
-          <p className="text-[16px] leading-[22px] font-semibold text-focus-text">Add to This Day</p>
+          <p className="text-[16px] leading-[22px] font-semibold text-focus-text">Add to this day</p>
           <div className="flex gap-sp-2">
             <button type="button" onClick={() => handleAddEvent(selectedDate)} className={secondaryButton}>
               + Event

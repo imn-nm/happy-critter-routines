@@ -60,6 +60,7 @@ function runShot(shot) {
     else for (const [id, c] of Object.entries(ch || {})) server.chores[id] = !!c.done;
   } catch { /* no stored progress */ }
   const receive = (json) => {
+    if (shot.deaf) return;   // "deaf": true on a shot: the server takes nothing the device sends
     try {
       const m = JSON.parse(json);
       if (m.type === 'task_done') server.done[m.task_id] = m.at;
@@ -85,7 +86,8 @@ function runShot(shot) {
     send(p, n) { const j = str(p, n); sent.push(j); receive(j); },
     store_get(kp, kl, buf, len) { const v = kv.get(str(kp, kl)); if (v == null) return 0; const b = enc.encode(v); const n = Math.min(b.length, len - 1); mem().set(b.subarray(0, n), buf); mem()[buf + n] = 0; return n + 1; },
     store_set(kp, kl, vp, vl) { kv.set(str(kp, kl), str(vp, vl)); },
-    play() {}, volume(p) { heard.push('volume ' + p); }, speak(p, n) { heard.push('said "' + str(p, n) + '"'); }, brightness() {},
+    play(n) { if (shot.sounds) heard.push('sound ' + n); },   // "sounds": true on a shot lists every sound played (6, 7, 8: the alarm)
+    volume(p) { heard.push('volume ' + p); }, speak(p, n) { heard.push('said "' + str(p, n) + '"'); }, brightness() {},
     random() { seed = (seed * 1103515245 + 12345) >>> 0; return seed; },
     online: () => (shot.offline ? 0 : 1),
     docked: () => (shot.docked ? 1 : 0),
@@ -181,6 +183,15 @@ function runShot(shot) {
       if (!s.keep) { ex.sim_pointer(x1, y1, 0); run(s.after ?? 800); }   // keep: the finger stays down (a picture mid-swipe)
     }
     if (s.debug) withString(s.debug, (p) => ex.sim_debug(p));
+    if (s.unsent != null && ex.sim_unsent) ex.sim_unsent(s.unsent);   // { "unsent": 2 }: that many events the server has not taken yet
+    if (s.offline != null) shot.offline = s.offline;                   // { "offline": true }: the server can't be reached from here on
+    if (s.kept != null && ex.sim_day_cached) {                                 // { "kept": -1 }: the board offers the day it kept, from that many days ago
+      const j = JSON.parse(planJson());
+      const d = new Date(simMs + s.kept * 86400000);
+      j.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      withString(JSON.stringify(j), (p, n) => ex.sim_day_cached(p, n));
+      run(100);
+    }
     if (s.pair) { shot.unpaired = false; pendingDay = true; }
     if (s.docked != null) shot.docked = s.docked;
     if (s.battery != null) shot.battery = s.battery;

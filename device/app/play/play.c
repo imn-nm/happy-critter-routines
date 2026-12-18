@@ -801,18 +801,20 @@ static void see_you_later(void)
     if (pl.next[0]) hill_set_next(&hl, pl.next_icon, pl.next, ui_picture() ? "" : pl.next_time);
     lime_card_t c;
     lime_card_create(pl.root, &c, 0);
-    lime_card_set(&c, "clock", "Time to get ready", CARD_END_NONE);
+    /* with nothing next (a free or rest day: the hour of play is up) it is a break, not getting ready */
+    lime_card_set(&c, "clock", pl.next[0] ? "Time to get ready" : "Time for a break", CARD_END_NONE);
     lv_obj_update_layout(c.root);
     lv_obj_align(c.root, LV_ALIGN_TOP_MID, 0, 328);   /* under his feet, as Home's notes */
     header_t h;
     header_create(pl.root, &h);
     if (ui_picture()) { header_set_sky(&h, ui_sky()); header_set_big(&h, true); }   /* the younger child's: the Sky, Big */
-    header_set(&h, ui_picture() ? NULL : ui_clock(), "See you later!", HEADER_TEXT, PILL_CALM, NULL, "Play again next free time");
+    header_set(&h, ui_picture() ? NULL : ui_clock(), "See you later!", HEADER_TEXT, PILL_CALM, NULL, pl.next[0] ? "Play again next free time" : "Play again later");
     lv_obj_set_style_max_width(h.text, 300, 0);   /* one line: it would break as "free / time" at 272 */
     hal_play(HAL_SOUND_SOON);
     fx_rise(c.root, 14, 120);
     char say[96];
-    snprintf(say, sizeof say, "Time to get ready for %s. See you later!", pl.next);
+    if (pl.next[0]) snprintf(say, sizeof say, "Time to get ready for %s. See you later!", pl.next);
+    else snprintf(say, sizeof say, "Time for a break. See you later!");
     hal_speak(say);
 }
 

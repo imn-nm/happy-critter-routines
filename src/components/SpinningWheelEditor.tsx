@@ -48,8 +48,8 @@ const SpinningWheelEditor = ({ childName, value, onChange }: SpinningWheelEditor
         <div className="flex flex-col">
           <span className="text-[15px] font-semibold text-focus-text">Free-Time Spinning Wheel</span>
           <span className="text-13 text-focus-muted leading-snug">
-            Add fun activities {childName ? `${childName} can` : "your child can"} land on during
-            free time. Free time opens on the wheel, and they can spin it — they can't change the options.
+            Add fun activities they can land on during free time. Free time opens on the wheel, and
+            they can spin it. They can't change the options.
           </span>
         </div>
       </div>
@@ -105,7 +105,7 @@ const SpinningWheelEditor = ({ childName, value, onChange }: SpinningWheelEditor
               onClick={addOption}
               disabled={!newOption.trim()}
               aria-label="Add activity"
-              className="shrink-0 w-12 h-12 flex items-center justify-center rounded-[14px] bg-focus-lime text-focus-bg disabled:opacity-40 transition-opacity"
+              className="shrink-0 w-12 h-12 flex items-center justify-center rounded-[14px] bg-focus-lime text-focus-bg disabled:bg-focus-raised/60 disabled:text-focus-muted/60 transition-opacity"
             >
               <Plus className="w-4 h-4" />
             </button>

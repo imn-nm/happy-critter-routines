@@ -43,7 +43,7 @@ export const useDayNotes = (childId?: string) => {
     },
     onError: (e) => {
       console.error('Error saving day note:', e);
-      toast.error('Failed to save note.');
+      toast.error("Couldn't save the note. Please try again.");
     },
   });
 
@@ -58,7 +58,7 @@ export const useDayNotes = (childId?: string) => {
     },
     onError: (e) => {
       console.error('Error deleting day note:', e);
-      toast.error('Failed to delete note.');
+      toast.error("Couldn't delete the note. Please try again.");
     },
   });
 

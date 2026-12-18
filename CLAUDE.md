@@ -48,23 +48,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `reward_purchases` - Purchase transactions
 
 ### Key Routes
-- `/` - Landing/Index page
+- `/` - Signed-in parents go to the dashboard; the old landing page is gone
 - `/dashboard` - Parent dashboard showing all children
 - `/setup` - Child profile creation
 - `/child/:childId` - Child-facing interface for task completion
 - `/child-dashboard/:childId` - Parent view of specific child
-- `/tasks` - Task management for parents
 - `/reports/:childId` - Progress reports for child
+- `/child/:childId/circle` - The handheld's own firmware running in the browser
 
 ### Component Organization
 
 **Pages**: Main route components in `src/pages/`
 **Components**: Reusable components in `src/components/`
-- Task-related: `TaskForm`, `TaskCard`, `TaskList`, `DragDropTaskList`
-- Child-related: `ChildCard`, `ChildProfileEdit`
-- Scheduling: `WeekView`, `MonthView`, `TimelineView`, `TodaysScheduleTimeline`
+- Task-related: `TaskForm`, `TimelineScheduleView`
+- Child-related: `ChildProfileEdit`
+- Scheduling: `MonthView`, `TimelineScheduleView`
 - Gamification: `PetAvatar`, `RewardsManagement`, `CircularTimer`
-- UI: Complete shadcn/ui component library in `src/components/ui/`
+- UI: the shadcn/ui components the app uses, in `src/components/ui/` (unused ones were removed 2026-12)
 
 **Hooks**: Custom hooks in `src/hooks/`
 - `useAuth` - Authentication with development auto-login

@@ -44,11 +44,11 @@ export default function QuickAccessMenu({
       <DropdownMenuContent align="end" sideOffset={8} aria-label={`More for ${childName}`}>
         <DropdownMenuItem onSelect={onEditSchedule}>
           <CalendarCog aria-hidden />
-          Edit Profile & Schedule
+          Edit profile and schedule
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onActivityWheel}>
           <Shuffle aria-hidden />
-          Activity Wheel
+          Activity wheel
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onReports}>
           <BarChart3 aria-hidden />
@@ -56,7 +56,7 @@ export default function QuickAccessMenu({
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onChildView}>
           <Eye aria-hidden />
-          Child View
+          Child view
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onAlerts}>

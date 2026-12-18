@@ -27,6 +27,9 @@ void hal_request_day(void);
 /* Hand a change to the server: a task done, a chore done, a reward asked for, an outfit.
  * Must return at once; the platform keeps it and retries while offline. */
 void hal_send(const char *json);
+/* How many of those changes the server has not taken yet (0 where they go at once). While any
+ * wait, what the child did here stands, whatever a fresh day plan says. */
+int hal_unsent(void);
 
 /* Small persistent store: NVS on the board, localStorage in the simulator. */
 bool hal_store_get(const char *key, char *buf, size_t len);

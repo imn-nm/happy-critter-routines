@@ -95,7 +95,7 @@ const AcceptInvite = () => {
       <>
         <p className="text-focus-text font-medium">Couldn't accept the invite</p>
         <p className="text-14 text-focus-muted">{message}</p>
-        <Button onClick={() => navigate('/parent')}>Go to the App</Button>
+        <Button onClick={() => navigate('/parent')}>Go to the app</Button>
       </>
     );
   } else if (!peek || peek.status === 'not_found') {
@@ -103,7 +103,7 @@ const AcceptInvite = () => {
       <>
         <p className="text-focus-text font-medium">This invite link doesn't work</p>
         <p className="text-14 text-focus-muted">Check you copied the whole link, or ask for a new one.</p>
-        <Button onClick={() => navigate('/parent')}>Go to the App</Button>
+        <Button onClick={() => navigate('/parent')}>Go to the app</Button>
       </>
     );
   } else if (peek.already_member) {
@@ -113,7 +113,7 @@ const AcceptInvite = () => {
         <p className="text-14 text-focus-muted">
           This link is for someone else to join. {peek.status === 'ok' ? "It hasn't been used, so you can still send it to them." : ''}
         </p>
-        <Button onClick={() => navigate('/parent')}>Back to the App</Button>
+        <Button onClick={() => navigate('/parent')}>Back to the app</Button>
       </>
     );
   } else if (peek.status !== 'ok') {
@@ -123,7 +123,7 @@ const AcceptInvite = () => {
           {peek.status === 'expired' ? 'This invite has expired' : 'This invite was already used'}
         </p>
         <p className="text-14 text-focus-muted">Ask {peek.invited_by || 'the person who sent it'} for a new link.</p>
-        <Button onClick={() => navigate('/parent')}>Go to the App</Button>
+        <Button onClick={() => navigate('/parent')}>Go to the app</Button>
       </>
     );
   } else if (wrongAccount) {
@@ -134,7 +134,7 @@ const AcceptInvite = () => {
           You're signed in as {user?.email}. Sign in with {peek.email} to join {family}.
         </p>
         <Button onClick={async () => { await signOut(); navigate(`/login?invite=${encodeURIComponent(token!)}`); }}>
-          Use a Different Account
+          Use a different account
         </Button>
       </>
     );
@@ -166,13 +166,13 @@ const AcceptInvite = () => {
               <p className="text-12 text-focus-muted">
                 Pick "without" if {names} {mine.length === 1 ? 'is' : 'are'} already in {family}, so nobody is added twice.
               </p>
-              <Button variant="ghost" onClick={() => navigate('/parent')}>Not Now</Button>
+              <Button variant="ghost" onClick={() => navigate('/parent')}>Not now</Button>
             </div>
           </>
         ) : (
           <div className="flex flex-col gap-2">
             <Button onClick={() => join(false)}>Join {family}</Button>
-            <Button variant="secondary" onClick={() => navigate('/parent')}>Not Now</Button>
+            <Button variant="secondary" onClick={() => navigate('/parent')}>Not now</Button>
           </div>
         )}
       </>

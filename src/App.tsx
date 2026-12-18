@@ -8,14 +8,12 @@ import ImportantTaskNotifier from "@/components/ImportantTaskNotifier";
 import RewardRequestNotifier from "@/components/RewardRequestNotifier";
 import MissedImportantNotifier from "@/components/MissedImportantNotifier";
 import RealtimeQuerySync from "@/components/RealtimeQuerySync";
-import Index from "./pages/Index";
 import Dashboard from "./pages/Dashboard";
 import ChildSetup from "./pages/ChildSetup";
 import ParentSettings from "./pages/ParentSettings";
 import ChildInterface from "./pages/ChildInterface";
 import ChildCircle from "./pages/ChildCircle";
 import ChildDashboard from "./pages/ChildDashboard";
-import TaskManagement from "./pages/TaskManagement";
 import NotFound from "./pages/NotFound";
 import ChildNameGate from "./pages/ChildNameGate";
 import ChildrenTogether from "./pages/ChildrenTogether";
@@ -34,8 +32,11 @@ import AcceptInvite from "./pages/AcceptInvite";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import AppErrorBoundary from "@/components/AppErrorBoundary";
 import TimeReservePreview from "./pages/TimeReservePreview";
+import FreshChildUiPreview from "./pages/FreshChildUiPreview";
 import PetMotionPreview from "./pages/PetMotionPreview";
 import { MotionConfig } from "motion/react";
+import { useHousehold } from "@/hooks/useHousehold";
+import { isParentModeLocked, pinResetPending } from "@/lib/parentLock";
 
 // Design/preview tool pages only exist in local dev builds. They are never
 // linked from the app and must not ship to the deployed site.
@@ -47,7 +48,7 @@ const queryClient = new QueryClient();
 // child's screen runs inside the same signed-in app, so these stay off it.
 const ParentNotifiers = () => {
   const { pathname } = useLocation();
-  if (pathname.startsWith("/child/")) return null;
+  if (pathname.startsWith("/child/") || pathname === "/kids") return null;
   return (
     <>
       <ImportantTaskNotifier />
@@ -57,10 +58,28 @@ const ParentNotifiers = () => {
   );
 };
 
+/**
+ * Where a signed-in grown-up lands. Normally the dashboard. On a shared device
+ * that is locked for the children (a child's screen has been open here and the
+ * family has a parent PIN), it stays the "who's using this?" picker, so a child
+ * who opens the app is not met by the PIN screen.
+ */
+const Home = () => {
+  const { household, isSuccess, isError } = useHousehold();
+  // Not locked, or back from signing in again after "Forgot the PIN?" (the gate takes it from there).
+  if (!isParentModeLocked() || pinResetPending()) return <Navigate to="/parent" replace />;
+  // Find out whether there is a PIN before choosing (nothing flashes meanwhile).
+  if (!isSuccess && !isError) return null;
+  // Couldn't find out: treat it as locked, like ParentGate does.
+  if (isError || household?.has_parent_pin) return <ChildNameGate />;
+  return <Navigate to="/parent" replace />;
+};
+
 const ProtectedRoutes = () => (
   <Routes>
-    <Route path="/" element={<ChildNameGate />} />
-    <Route path="/landing" element={<Index />} />
+    <Route path="/" element={<Home />} />
+    {/* The picker itself, always reachable ("Kids' screen" on the dashboard). */}
+    <Route path="/kids" element={<ChildNameGate />} />
     <Route path="/dashboard" element={<Navigate to="/parent" replace />} />
     {/* Up to three children side by side on an iPad or computer. */}
     <Route path="/child/together" element={<ChildrenTogether />} />
@@ -76,7 +95,6 @@ const ProtectedRoutes = () => (
       <Route path="/setup" element={<ChildSetup />} />
       <Route path="/settings" element={<ParentSettings />} />
       <Route path="/child-dashboard/:childId" element={<ChildDashboard />} />
-      <Route path="/tasks" element={<TaskManagement />} />
       <Route path="/reports/:childId" element={<Reports />} />
     </Route>
     {DEV_TOOLS && (
@@ -113,6 +131,7 @@ const App = () => (
               <Route path="/preview/sprite-pet" element={<SpritePetPreview />} />
               <Route path="/preview/playtime" element={<AuthProvider><PlaytimePreview /></AuthProvider>} />
               <Route path="/preview/critter-editor" element={<CritterEditor />} />
+              <Route path="/preview/fresh-child-ui" element={<FreshChildUiPreview />} />
               <Route path="/preview/pet-motion" element={<PetMotionPreview />} />
             </>
           )}

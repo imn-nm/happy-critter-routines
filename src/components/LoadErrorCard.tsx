@@ -20,7 +20,7 @@ const LoadErrorCard = ({ onRetry }: { onRetry: () => void }) => {
         </span>
         <h1 className="text-20 font-bold text-focus-text">We Couldn't Load Your Family</h1>
         <p className="text-14 text-focus-muted">Check the connection. We'll keep trying.</p>
-        <Button variant="secondary" size="md" onClick={onRetry}>Try Again</Button>
+        <Button variant="secondary" size="md" onClick={onRetry}>Try again</Button>
       </div>
     </div>
   );

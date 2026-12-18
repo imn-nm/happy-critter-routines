@@ -107,6 +107,36 @@ export const denyRewardPurchase = async (purchaseId: string, note?: string, rewa
   return data as RewardPurchase;
 };
 
+/** A reward a child asked for that a grown-up has not answered yet. */
+export interface PendingRewardAsk {
+  purchaseId: string;
+  childId: string;
+  rewardName: string;
+  coins: number;
+}
+
+/** Every unanswered reward ask for these children, newest first (the Alerts sheet and the dashboard's "Waiting for you"). */
+export const fetchPendingRewardAsks = async (childIds: string[]): Promise<PendingRewardAsk[]> => {
+  if (childIds.length === 0) return [];
+  const { data: purchases, error } = await supabase
+    .from('reward_purchases')
+    .select('id, child_id, reward_id, coins_spent')
+    .in('child_id', childIds)
+    .eq('status', 'pending')
+    .order('purchased_at', { ascending: false });
+  if (error) throw error;
+  if (!purchases || purchases.length === 0) return [];
+  const rewardIds = [...new Set(purchases.map(p => p.reward_id))];
+  const { data: rewards } = await supabase.from('rewards').select('id, name').in('id', rewardIds);
+  const names = new Map((rewards || []).map(r => [r.id, r.name]));
+  return purchases.map(p => ({
+    purchaseId: p.id,
+    childId: p.child_id,
+    rewardName: names.get(p.reward_id) || 'Reward',
+    coins: p.coins_spent,
+  }));
+};
+
 export const useRewards = (childId?: string) => {
   // Every reward, including removed ones: a removed reward's name still
   // labels what the child already got. `rewards` below is the live shop.
@@ -169,15 +199,14 @@ export const useRewards = (childId?: string) => {
 
       setAllRewards(prev => prev.some(r => r.id === data.id) ? prev : [...prev, data]);
       toast({
-        title: "Success",
-        description: "Reward added successfully!",
+        title: "Reward added",
       });
       return data;
     } catch (error) {
       console.error('Error adding reward:', error);
       toast({
-        title: "Error",
-        description: "Failed to add reward",
+        title: "Couldn't add the reward",
+        description: "Please try again.",
         variant: "destructive",
       });
       throw error;
@@ -200,15 +229,14 @@ export const useRewards = (childId?: string) => {
       ));
       
       toast({
-        title: "Success",
-        description: "Reward updated successfully!",
+        title: "Reward saved",
       });
       return data;
     } catch (error) {
       console.error('Error updating reward:', error);
       toast({
-        title: "Error",
-        description: "Failed to update reward",
+        title: "Couldn't save the reward",
+        description: "Please try again.",
         variant: "destructive",
       });
       throw error;
@@ -238,14 +266,13 @@ export const useRewards = (childId?: string) => {
 
       setAllRewards(prev => prev.map(reward => reward.id === id ? { ...reward, is_active: false } : reward));
       toast({
-        title: "Success",
-        description: "Reward deleted successfully!",
+        title: "Reward removed",
       });
     } catch (error) {
       console.error('Error deleting reward:', error);
       toast({
-        title: "Error",
-        description: "Failed to delete reward",
+        title: "Couldn't remove the reward",
+        description: "Please try again.",
         variant: "destructive",
       });
       throw error;
@@ -272,8 +299,8 @@ export const useRewards = (childId?: string) => {
     } catch (error) {
       console.error('Error purchasing reward:', error);
       toast({
-        title: "Error",
-        description: "Failed to purchase reward",
+        title: "Couldn't ask for the reward",
+        description: "Please try again.",
         variant: "destructive",
       });
       throw error;

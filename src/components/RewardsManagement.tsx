@@ -20,7 +20,7 @@ import { Child } from "@/hooks/useChildren";
 import { toast } from "sonner";
 import { closeButtonClass, closeIconClass } from "@/lib/focusStyles";
 import ParentNoteDialog from "@/components/ParentNoteDialog";
-import { sendParentNote } from "@/hooks/useParentNotes";
+import GiveStarsDialog from "@/components/GiveStarsDialog";
 
 interface RewardsManagementProps {
   child: Child;
@@ -114,13 +114,13 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
       // through the children realtime feed.
       await redeemForChild(reward.id);
 
-      toast.success(`${child.name} purchased: ${reward.name}!`, {
+      toast.success(`They got ${reward.name}`, {
         description: `Spent ${reward.cost} stars`,
         icon: "🎁"
       });
     } catch (error) {
       console.error('Error purchasing reward:', error);
-      toast.error(error instanceof Error ? error.message : "Failed to purchase reward. Please try again.");
+      toast.error(error instanceof Error ? error.message : "Couldn't redeem that. Please try again.");
     } finally {
       setRedeemingId(null);
     }
@@ -162,7 +162,7 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
       });
     } catch (error) {
       console.error('Error approving purchase:', error);
-      toast.error(error instanceof Error ? error.message : "Failed to approve purchase.");
+      toast.error(error instanceof Error ? error.message : "Couldn't approve that. Please try again.");
     } finally {
       setProcessingId(null);
     }
@@ -179,11 +179,11 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
       await denyPurchase(purchaseId, note, reward?.name);
 
       toast("Not this time", {
-        description: `${child.name} will see that ${reward?.name ?? 'the reward'} wasn't approved`,
+        description: `They will see that ${reward?.name ?? 'the reward'} wasn't approved`,
       });
     } catch (error) {
       console.error('Error denying purchase:', error);
-      toast.error(error instanceof Error ? error.message : "Failed to deny purchase.");
+      toast.error(error instanceof Error ? error.message : "Couldn't decline that. Please try again.");
     } finally {
       setProcessingId(null);
     }
@@ -194,7 +194,7 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
     try {
       const undone = await unredeemPurchase(purchaseId);
       toast.success(`Undid ${rewardName}`, {
-        description: `${undone.coins_spent} stars back to ${child.name}`,
+        description: `They got ${undone.coins_spent} star${undone.coins_spent === 1 ? '' : 's'} back`,
       });
     } catch (error) {
       console.error('Error undoing redemption:', error);
@@ -211,23 +211,8 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
 
   const canAfford = (cost: number) => child.currentCoins >= cost;
 
-  // + asks how many and why, so the child sees the reason with the stars.
+  // + asks how many and why, so the child sees the reason with the stars (GiveStarsDialog).
   const [giveOpen, setGiveOpen] = useState(false);
-  const [giveCount, setGiveCount] = useState(1);
-  const giveWithNote = async (note: string) => {
-    if (!onAdjustCoins) return;
-    setAdjusting(true);
-    try {
-      await onAdjustCoins(giveCount);
-      if (!(await sendParentNote(child.id, note, { kind: 'star', stars: giveCount }))) {
-        toast.error(`Stars given, but the note didn't save.`);
-      }
-    } catch (error) {
-      console.error('Error giving stars:', error);
-    } finally {
-      setAdjusting(false);
-    }
-  };
 
   const [adjusting, setAdjusting] = useState(false);
   const adjust = async (delta: number) => {
@@ -247,7 +232,7 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
   const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender";
   const iconBtn = cn("flex items-center justify-center size-11 shrink-0 rounded-[12px] bg-focus-surface text-focus-muted transition-colors hover:bg-focus-raised disabled:opacity-50", ring);
   const stepBtn = cn("flex h-11 w-12 items-center justify-center rounded-[14px] bg-focus-bg text-13 font-semibold text-focus-muted transition-colors hover:bg-focus-surface disabled:opacity-50", ring);
-  const primaryBtn = cn("flex h-12 flex-1 items-center justify-center rounded-[16px] bg-focus-lime px-5 text-14 font-semibold text-focus-bg transition-colors hover:bg-focus-lime/90 disabled:opacity-50", ring);
+  const primaryBtn = cn("flex h-12 flex-1 items-center justify-center rounded-[16px] bg-focus-lime px-5 text-14 font-semibold text-focus-bg transition-colors hover:bg-focus-lime/90 disabled:bg-focus-raised/60 disabled:text-focus-muted/60 disabled:hover:bg-focus-raised/60", ring);
   const secondaryBtn = cn("flex h-12 flex-1 items-center justify-center rounded-[16px] bg-focus-surface px-5 text-14 font-semibold text-focus-muted transition-colors hover:bg-focus-raised disabled:opacity-50", ring);
   const cardCls = "rounded-[16px] bg-focus-bg p-3";
 
@@ -283,14 +268,14 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
             </button>
           ) : <span className="w-12" aria-hidden />}
           <div className="flex flex-1 items-center justify-center gap-2" aria-live="polite">
-            <Star className="w-4 h-4 text-focus-lime fill-focus-lime" strokeWidth={0} />
-            <span className="text-20 font-semibold leading-9 text-focus-lime">{child.currentCoins}</span>
+            <Star className="w-4 h-4 text-focus-star fill-focus-star" strokeWidth={0} />
+            <span className="text-20 font-semibold leading-9 text-focus-star">{child.currentCoins}</span>
             <span className="sr-only">stars</span>
           </div>
           {onAdjustCoins ? (
             <button
               type="button"
-              onClick={() => { setGiveCount(1); setGiveOpen(true); }}
+              onClick={() => setGiveOpen(true)}
               disabled={adjusting}
               aria-label="Give stars"
               className={stepBtn}
@@ -426,8 +411,8 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
                   −
                 </button>
                 <div className="flex items-center gap-1.5 min-w-[3ch] justify-center">
-                  <Star className="w-4 h-4 text-focus-lime fill-focus-lime" strokeWidth={0} />
-                  <span className="text-18 font-semibold text-focus-lime">{formData.cost || '1'}</span>
+                  <Star className="w-4 h-4 text-focus-star fill-focus-star" strokeWidth={0} />
+                  <span className="text-18 font-semibold text-focus-star">{formData.cost || '1'}</span>
                 </div>
                 <button
                   type="button"
@@ -464,7 +449,7 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
           <div className="text-center py-sp-6 flex flex-col items-center gap-sp-2">
             <History className="w-10 h-10 text-focus-lavender/60" />
             <p className="text-focus-text text-14">Nothing Redeemed Yet</p>
-            <p className="text-focus-muted text-12">Rewards {child.name} gets will show up here.</p>
+            <p className="text-focus-muted text-12">Rewards they get will show up here.</p>
           </div>
         ) : (
           <ul className="flex flex-col gap-[10px]">
@@ -504,7 +489,7 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
                         <AlertDialogHeader>
                           <AlertDialogTitle>Undo {name}?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            {child.name} gets {purchase.coins_spent} star{purchase.coins_spent === 1 ? '' : 's'} back
+                            They get {purchase.coins_spent} star{purchase.coins_spent === 1 ? '' : 's'} back
                             {reward
                               ? ` and ${name} comes off their "Mine" list, ready to earn again.`
                               : `. ${name} is no longer offered, so it won't come back to the shop.`}
@@ -516,7 +501,7 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
                           </AlertDialogCancel>
                           <AlertDialogAction asChild>
                             <Button type="button" variant="primary" size="md" onClick={() => handleUnredeem(purchase.id, name)}>
-                              Undo and Give Stars Back
+                              Undo and give stars back
                             </Button>
                           </AlertDialogAction>
                         </AlertDialogFooter>
@@ -534,7 +519,7 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
         <div className="text-center py-sp-6 flex flex-col items-center gap-sp-2">
           <Gift className="w-10 h-10 text-focus-lavender/60" />
           <p className="text-focus-text text-14">No Rewards Set Up Yet</p>
-          <p className="text-focus-muted text-12">Add rewards that {child.name} can earn with stars.</p>
+          <p className="text-focus-muted text-12">Add rewards they can earn with stars.</p>
         </div>
       ) : (
         <div className="flex flex-col gap-[10px]">
@@ -589,7 +574,7 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
                   className={cn("flex h-11 w-full items-center justify-center gap-2 rounded-[12px] bg-focus-surface px-5 text-13 font-semibold text-focus-muted transition-colors hover:bg-focus-raised disabled:opacity-50", ring)}
                 >
                   <ShoppingCart className="w-4 h-4" />
-                  {affordable ? `Redeem for ${child.name}` : 'Needs More Stars'}
+                  {affordable ? 'Redeem for them' : 'Needs more stars'}
                 </button>
               </div>
             );
@@ -597,32 +582,15 @@ const RewardsManagement = ({ child, onAdjustCoins, onClose, streaks, tasks }: Re
         </div>
       )}
 
-      <ParentNoteDialog
-        open={giveOpen}
-        onOpenChange={setGiveOpen}
-        title={`Give ${child.name} stars`}
-        description={`${child.name} sees your note with the stars, then it goes away.`}
-        noteLabel="Why? (optional)"
-        placeholder="Thanks for helping with the dishes!"
-        confirmLabel={`Give ${giveCount} Star${giveCount === 1 ? '' : 's'}`}
-        onConfirm={giveWithNote}
-      >
-        <div className="flex items-center rounded-[20px] border border-focus-iris p-1">
-          <button type="button" onClick={() => setGiveCount(c => Math.max(1, c - 1))} disabled={giveCount <= 1} aria-label="One star fewer" className={stepBtn}>−</button>
-          <div className="flex flex-1 items-center justify-center gap-2" aria-live="polite">
-            <Star className="w-4 h-4 text-focus-lime fill-focus-lime" strokeWidth={0} />
-            <span className="text-20 font-semibold leading-9 text-focus-lime">{giveCount}</span>
-            <span className="sr-only">stars</span>
-          </div>
-          <button type="button" onClick={() => setGiveCount(c => Math.min(99, c + 1))} aria-label="One star more" className={stepBtn}>+</button>
-        </div>
-      </ParentNoteDialog>
+      {onAdjustCoins && (
+        <GiveStarsDialog childId={child.id} open={giveOpen} onOpenChange={setGiveOpen} onAdjustCoins={onAdjustCoins} />
+      )}
 
       <ParentNoteDialog
         open={!!denyAsk}
         onOpenChange={o => { if (!o) setDenyAsk(null); }}
         title={denyAsk ? `Decline ${denyAsk.rewardName}?` : ''}
-        description={`${child.name} keeps their stars and sees your note, then it goes away.`}
+        description="They keep their stars and see your note, then it goes away."
         noteLabel="Why not this time? (optional)"
         placeholder="Let's save it for the weekend."
         confirmLabel="Decline"

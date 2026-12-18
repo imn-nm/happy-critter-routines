@@ -36,7 +36,7 @@ const ChildCircle = () => {
     return (
       <div className="min-h-dvh bg-focus-bg text-focus-text flex flex-col items-center justify-center gap-4 px-6 text-center">
         <p className="text-18">{loadError ? "We couldn’t load your family." : "We couldn’t find that child."}</p>
-        <button type="button" className="rounded-full bg-focus-lime text-focus-bg px-5 py-2 text-16 font-semibold" onClick={() => navigate("/")}>Back</button>
+        <button type="button" className="min-h-11 rounded-full bg-focus-lime text-focus-bg px-5 py-2 text-16 font-semibold" onClick={() => navigate("/kids")}>Back</button>
       </div>
     );
   }
@@ -57,7 +57,7 @@ const ChildCircle = () => {
           aria-pressed={realSize}
           title="Draw the screen 1.75 inches across, the size of the handheld's display"
           onClick={() => setRealSize(v => { const next = !v; try { localStorage.setItem("mytoki:real-size", next ? "1" : "0"); } catch { /* private mode */ } return next; })}
-          className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-14 font-semibold ${realSize ? "bg-focus-lime text-focus-bg" : "bg-focus-surface text-focus-muted hover:text-focus-text"}`}
+          className={`inline-flex min-h-11 items-center gap-2 rounded-full px-4 py-2 text-14 font-semibold ${realSize ? "bg-focus-lime text-focus-bg" : "bg-focus-surface text-focus-muted hover:text-focus-text"}`}
         >
           <Ruler className="w-4 h-4" aria-hidden /> Real size 1.75″
         </button>

@@ -197,16 +197,15 @@ export const useChildren = () => {
       
       setChildren(prev => prev.some(child => child.id === mappedChild.id) ? prev : [...prev, mappedChild]);
       toast({
-        title: "Success",
-        description: `${childData.name} has been added!`,
+        title: "Child added",
       });
       
       return data;
     } catch (error) {
       console.error('Error adding child:', error);
       toast({
-        title: "Error",
-        description: "Failed to add child",
+        title: "Couldn't add the child",
+        description: "Please try again.",
         variant: "destructive",
       });
       throw error;
@@ -294,8 +293,8 @@ export const useChildren = () => {
       // Revert optimistic update on failure
       fetchChildren();
       toast({
-        title: "Error",
-        description: "Failed to update child",
+        title: "Couldn't save the change",
+        description: "Please try again.",
         variant: "destructive",
       });
       throw error;
@@ -326,8 +325,8 @@ export const useChildren = () => {
     } catch (error) {
       console.error('Error adjusting coins:', error);
       toast({
-        title: "Error",
-        description: "Failed to update stars",
+        title: "Couldn't change the stars",
+        description: "Please try again.",
         variant: "destructive",
       });
       throw error;
@@ -349,14 +348,13 @@ export const useChildren = () => {
       
       setChildren(prev => prev.filter(child => child.id !== id));
       toast({
-        title: "Success",
-        description: "Child profile has been deleted",
+        title: "Profile removed",
       });
     } catch (error) {
       console.error('Error deleting child:', error);
       toast({
-        title: "Error",
-        description: "Failed to delete child",
+        title: "Couldn't remove the profile",
+        description: "Please try again.",
         variant: "destructive",
       });
       throw error;

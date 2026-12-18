@@ -79,7 +79,7 @@ const DayNoteDialog = ({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="ghost" disabled={isLoading || !text.trim()} className="h-11 px-5 rounded-[14px] bg-focus-lime text-[14px] font-semibold text-focus-bg hover:bg-focus-lime/90">
+            <Button type="submit" variant="primary" disabled={isLoading || !text.trim()} className="h-11 px-5 rounded-[14px] bg-focus-lime text-[14px] font-semibold text-focus-bg hover:bg-focus-lime/90">
               {isLoading ? 'Saving…' : initialText ? 'Update Note' : 'Save Note'}
             </Button>
           </DialogFooter>

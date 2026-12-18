@@ -24,6 +24,22 @@ export const PETS: Pet[] = [
   { id: "dragon", name: "Dragon" },
 ];
 
+/**
+ * The characters the MyToki handheld can draw. Its firmware holds these three
+ * (pet_chars in device/app/pet/pet_data.c) and shows any other as Biscuit the
+ * rabbit, so the pickers only offer these. When the firmware gains a
+ * character, add its id here and it is back in every picker.
+ */
+export const DEVICE_CHARACTERS: PetId[] = ["rabbit", "robot", "fox"];
+
+/**
+ * The characters to offer for a child: the ones the handheld can draw, plus
+ * any in `keep` (the child's saved character and the one chosen in the form),
+ * so a child who already has another keeps it until a new one is picked.
+ */
+export const offeredPets = (...keep: (string | null | undefined)[]): Pet[] =>
+  PETS.filter(p => DEVICE_CHARACTERS.includes(p.id) || keep.includes(p.id));
+
 export const DEFAULT_PET_ID: PetId = "rabbit";
 
 const PET_IDS = PETS.map(p => p.id) as PetId[];

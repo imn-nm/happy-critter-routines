@@ -48,6 +48,10 @@ import FreeTimeGift from "@/components/FreeTimeGift";
 import { useStreaks } from "@/hooks/useStreaks";
 import { streakStates } from "@/utils/streaks";
 import AlarmCard from "@/components/AlarmCard";
+import RightNowRow, { type RightNowAction } from "@/components/RightNowRow";
+import GiveStarsDialog from "@/components/GiveStarsDialog";
+import { useFreeTimeGrants } from "@/hooks/useFreeTimeGrants";
+import { useRingMyToki } from "@/hooks/useRingMyToki";
 
 /** The sticky Add Routine / Add to Schedule bar; the To-do tray pins on top of it. */
 const BOTTOM_BAR_HEIGHT = 85;
@@ -75,6 +79,13 @@ const ChildDashboard = () => {
   // No-school holidays count as days off for weekend wake-up and bedtime.
   const { holidays } = useHolidays(childId);
   const streaks = useStreaks(childId);
+  // "Right now": give stars, free time, more time, ring. Each opens the flow that already exists.
+  const freeTime = useFreeTimeGrants(childId);
+  const [showGiveStars, setShowGiveStars] = useState(false);
+  const [showFreeTime, setShowFreeTime] = useState(false);
+  const [showMoreTime, setShowMoreTime] = useState(false);
+  const [askRing, setAskRing] = useState(false);
+  const { ring, ringing } = useRingMyToki(childId || '', updateChild);
   // Rest day applies to whichever day the parent is currently viewing; a
   // child can have any number of them.
   const selectedDayString = child ? format(currentDate, 'yyyy-MM-dd') : '';
@@ -621,7 +632,7 @@ const ChildDashboard = () => {
       }
       setShowTaskForm(false); setEditingTask(null);
     } catch (error) {
-      toast({ title: "Error", description: "Failed to save task.", variant: "destructive" });
+      toast({ title: "Couldn't save the task", description: "Please try again.", variant: "destructive" });
     }
   };
 
@@ -648,7 +659,7 @@ const ChildDashboard = () => {
         await deleteTask(taskId);
       }
     } catch {
-      toast({ title: "Error", description: "Failed to delete.", variant: "destructive" });
+      toast({ title: "Couldn't delete that", description: "Please try again.", variant: "destructive" });
     }
   };
 
@@ -695,7 +706,7 @@ const ChildDashboard = () => {
         });
       });
       await Promise.all(updatePromises); await refetch();
-    } catch { toast({ title: "Error", variant: "destructive" }); }
+    } catch { toast({ title: "Couldn't save the new order", description: "Please try again.", variant: "destructive" }); }
   };
 
   const handleTaskTimeUpdate = async (taskId: string, newTime: string, dayName?: string) => {
@@ -751,7 +762,7 @@ const ChildDashboard = () => {
         await updateTask(taskId, { ...untie, window_start: newTime } as Partial<Task>);
       }
       await refetch();
-    } catch { toast({ title: "Error", variant: "destructive" }); }
+    } catch { toast({ title: "Couldn't move the task", description: "Please try again.", variant: "destructive" }); }
   };
 
   if (loading) return <LoadingScreen />;
@@ -783,10 +794,10 @@ const ChildDashboard = () => {
   const nights = routineRow === 'bedtime' ? ' nights' : '';
   const weekendDays = routineRow && child ? `${weekendDaysLabel(child, routineRow)}${nights}` : '';
   const allDaysLabel = !routineRow
-    ? (pendingRoutineKey === 'breakfast' ? 'Every Day' : 'All recurring')
+    ? (pendingRoutineKey === 'breakfast' ? 'Every day' : 'All recurring')
     : !offerWeekend && weekendsOwn
-      ? (routineRow === 'bedtime' ? 'Every School Night' : 'Every Weekday')
-      : 'Every Day';
+      ? (routineRow === 'bedtime' ? 'Every school night' : 'Every weekday')
+      : 'Every day';
 
   if (!child) {
     return (
@@ -810,6 +821,15 @@ const ChildDashboard = () => {
   // A streak reached its goal and the stars for it haven't been given (or passed on) yet: a dot on the star button.
   const streakWinWaiting = streakStates(streaks.rows, tasks, getPSTDateString(), child)
     .some(({ streak, state }) => state.wins.some(d => !streaks.wins.some(w => w.streak_id === streak.id && w.reached_on === d)));
+
+  const rightNow: RightNowAction[] = [
+    { key: "stars", onPress: () => setShowGiveStars(true) },
+    ...(isRestDay ? [] : [
+      { key: "free" as const, onPress: () => setShowFreeTime(true), on: !!freeTime.active, note: freeTime.active ? "On" : undefined },
+      { key: "more" as const, onPress: () => setShowMoreTime(true) },
+    ]),
+    { key: "ring", onPress: () => setAskRing(true) },
+  ];
 
   // Day / Month segmented switch (Figma 355:385). Sits at the top of the
   // schedule card on both tabs.
@@ -910,7 +930,7 @@ const ChildDashboard = () => {
             }}
             className="shrink-0 min-h-11 -my-2 inline-flex items-center gap-sp-2 rounded-[14px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
           >
-            <span className="text-[16px] leading-[28px] text-focus-text">Rest Day</span>
+            <span className="text-[16px] leading-[28px] text-focus-text">Rest day</span>
             <span
               aria-hidden
               className={cn(
@@ -928,8 +948,11 @@ const ChildDashboard = () => {
           </button>
         </div>
 
-        {/* Free time a grown-up gives right now: the child's day makes room for it */}
-        {isViewingToday && !isRestDay && <FreeTimeGift childId={child.id} childName={child.name} />}
+        {/* Right now: the everyday actions in one row (today's day list only; a rest day has no day to move) */}
+        {isDayTab && isViewingToday && <RightNowRow actions={rightNow} />}
+
+        {/* Free time a grown-up gave: until when, and Stop. Its "how long?" sheet opens from the row above. */}
+        {isViewingToday && !isRestDay && <FreeTimeGift freeTime={freeTime} open={showFreeTime} onOpenChange={setShowFreeTime} />}
 
         {/* MyToki's alarm on the day shown, and its switches */}
         <AlarmCard child={child} date={selectedDayString} onUpdateChild={updateChild} onChanged={() => refetch()} />
@@ -951,9 +974,9 @@ const ChildDashboard = () => {
                 <div className="flex flex-col items-center justify-center text-center py-sp-6 px-sp-4 gap-sp-3 rounded-[24px] bg-focus-surface">
                   <Moon className="w-8 h-8 text-focus-mint" strokeWidth={1.5} />
                   <div className="flex flex-col gap-1">
-                    <span className="text-[16px] font-semibold text-focus-text">Rest Day</span>
+                    <span className="text-[16px] font-semibold text-focus-text">Rest day</span>
                     <span className="text-[13px] text-focus-muted">
-                      No tasks for {format(currentDate, 'EEEE')}. Turn Rest Day off to see the schedule.
+                      No tasks for {format(currentDate, 'EEEE')}. Turn rest day off to see the schedule.
                     </span>
                   </div>
                 </div>
@@ -971,6 +994,8 @@ const ChildDashboard = () => {
                   onAddTodo={handleAddTodo}
                   todoTrayOffset={BOTTOM_BAR_HEIGHT}
                   onDayRows={setDayRows}
+                  moreTimeOpen={showMoreTime}
+                  onMoreTimeOpenChange={setShowMoreTime}
                 />
               )}
             </div>
@@ -986,7 +1011,7 @@ const ChildDashboard = () => {
                   isRestDay ? "flex-1" : "shrink-0",
                 )}
               >
-                Add Routine
+                Add routine
               </button>
               {!isRestDay && (
                 <button
@@ -995,7 +1020,7 @@ const ChildDashboard = () => {
                   className="flex-1 min-w-0 h-12 inline-flex items-center justify-center gap-1.5 rounded-[14px] bg-focus-lime font-semibold leading-5 text-focus-bg hover:bg-focus-lime/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
                 >
                   <span className="text-[18px]" aria-hidden>+</span>
-                  <span className="text-[15px]">Add to Schedule</span>
+                  <span className="text-[15px]">Add to schedule</span>
                 </button>
               )}
             </div>
@@ -1024,6 +1049,30 @@ const ChildDashboard = () => {
         onOpenChange={setShowProfileEdit}
         showTrigger={false}
       />
+
+      {/* Right now: give stars (the same sheet as the + in Rewards) */}
+      <GiveStarsDialog
+        childId={child.id}
+        open={showGiveStars}
+        onOpenChange={setShowGiveStars}
+        onAdjustCoins={(d) => adjustChildCoins(child.id, d)}
+      />
+
+      {/* Right now: ring the MyToki. Asked first, so a stray tap doesn't set it off. */}
+      <AlertDialog open={askRing} onOpenChange={setAskRing}>
+        <AlertDialogContent className="max-w-[90vw] sm:max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Ring MyToki now?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It rings in a moment, for up to 30 seconds. A tap or its button stops it.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col sm:flex-row gap-sp-2">
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={ringing} onClick={() => { ring(); }}>Ring</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Rewards — opened by the stars badge */}
 
@@ -1116,7 +1165,7 @@ const ChildDashboard = () => {
                     await applyRecurringEditThisDate(taskData, et);
                   }
                 } catch {
-                  toast({ title: "Error updating task", variant: "destructive" });
+                  toast({ title: "Couldn't save the task", variant: "destructive" });
                 }
               }}
             >
@@ -1134,11 +1183,11 @@ const ChildDashboard = () => {
                   try {
                     await applySystemEditAllDays(taskData, systemNameToKey[et.name], 'weekend');
                   } catch {
-                    toast({ title: "Error updating task", variant: "destructive" });
+                    toast({ title: "Couldn't save the task", variant: "destructive" });
                   }
                 }}
               >
-                Every Weekend
+                Every weekend
               </AlertDialogAction>
             )}
             <AlertDialogAction
@@ -1157,7 +1206,7 @@ const ChildDashboard = () => {
                     await applyRecurringEditAllDays(taskData, et);
                   }
                 } catch {
-                  toast({ title: "Error updating task", variant: "destructive" });
+                  toast({ title: "Couldn't save the task", variant: "destructive" });
                 }
               }}
             >

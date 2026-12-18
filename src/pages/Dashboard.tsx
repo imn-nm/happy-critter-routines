@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Bell, CalendarClock, Plus, Settings, Sparkles, Users } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -22,13 +22,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { motion } from "motion/react";
 import { format, parse, addDays, startOfDay } from "date-fns";
-import { getPSTDate } from "@/utils/pstDate";
+import { getPSTDate, toPSTDateString, toPSTMinutes } from "@/utils/pstDate";
 import { isRestDate } from "@/utils/restDays";
 import { buildTodaysSchedule } from "@/utils/todaysSchedule";
 import type { Holiday } from "@/hooks/useHolidays";
 import { isSystemTaskName } from "@/utils/systemTasks";
 import StarBadge from "@/components/StarBadge";
-import { prepMinutes } from "@/utils/eventWindow";
+import WaitingForYou, { type DoneToday } from "@/components/WaitingForYou";
+import { childStatus, seenAgo, type ChildStatus } from "@/utils/childStatus";
+import type { FreeTimeGrant, TaskStart, TimeAdd } from "@/utils/liveDay";
 import { repeatEnded } from '@/utils/repeatEnds';
 
 // Per-child chip colours on event cards (Figma 390:3407: tinted fill, same-
@@ -49,7 +51,14 @@ const Dashboard = () => {
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [tasksPending, setTasksPending] = useState(true);
   // Today's finished tasks and the days off: the day's plan needs both (see childNowNext).
-  const [doneToday, setDoneToday] = useState<{ task_id: string; child_id: string }[]>([]);
+  const [doneToday, setDoneToday] = useState<(DoneToday & { completed_at: string })[]>([]);
+  // The live part of each day: Start taps, free time given, minutes added, and when each MyToki last asked for its day.
+  const [live, setLive] = useState<{
+    starts: (TaskStart & { child_id: string })[];
+    freeTime: (FreeTimeGrant & { child_id: string })[];
+    moreTime: (TimeAdd & { child_id: string })[];
+    seen: Record<string, string | null>;
+  }>({ starts: [], freeTime: [], moreTime: [], seen: {} });
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [showAlerts, setShowAlerts] = useState(false);
   const alertCount = useAlertCount();
@@ -111,64 +120,92 @@ const Dashboard = () => {
         setAllTasks((data || []) as Task[]);
         setTasksPending(false);
       });
-    supabase.from("task_completions").select("task_id, child_id").in("child_id", ids).eq("date", format(getPSTDate(), "yyyy-MM-dd"))
-      .then(({ data }) => setDoneToday(data || []));
     supabase.from("holidays").select("*").in("child_id", ids)
       .then(({ data }) => setHolidays((data || []) as Holiday[]));
   }, [children]);
 
+  // What changes during the day, for every child in one go: what is done, Start taps, free time
+  // given, minutes added and each MyToki's last check-in. Loaded when the page opens, once a
+  // minute while it is on screen, and at once when it comes back (a hidden tab doesn't ask).
+  const idsKey = children.map(c => c.id).join(",");
+  const loadDone = useCallback(async () => {
+    if (!idsKey) return;
+    const { data, error } = await supabase.from("task_completions")
+      .select("id, task_id, child_id, coins_earned, completed_at")
+      .in("child_id", idsKey.split(",")).eq("date", format(getPSTDate(), "yyyy-MM-dd"));
+    if (!error) setDoneToday(data || []);
+  }, [idsKey]);
+  const loadLive = useCallback(async () => {
+    if (!idsKey) return;
+    const ids = idsKey.split(",");
+    const today = format(getPSTDate(), "yyyy-MM-dd");
+    const since = new Date(Date.now() - 36 * 3600 * 1000).toISOString();
+    const [starts, freeTime, moreTime, devices] = await Promise.all([
+      supabase.from("task_sessions").select("child_id, task_id, started_at, kind").in("child_id", ids).gte("started_at", since),
+      supabase.from("free_time_grants").select("id, child_id, minutes, starts_at").in("child_id", ids).gte("starts_at", since),
+      supabase.from("task_time_adds").select("id, child_id, task_id, minutes, date").in("child_id", ids).eq("date", today),
+      supabase.from("mytoki_devices").select("child_id, last_seen_at").in("child_id", ids),
+    ]);
+    // The most recent check-in of each child's MyToki (a child can have more than one).
+    const seen: Record<string, string | null> = {};
+    for (const d of devices.data || []) {
+      const had = seen[d.child_id];
+      if (had === undefined || (d.last_seen_at && (!had || d.last_seen_at > had))) seen[d.child_id] = d.last_seen_at;
+    }
+    setLive(prev => ({
+      // A failed read keeps what was showing.
+      starts: starts.error ? prev.starts : ((starts.data || []) as (TaskStart & { child_id: string })[]).filter(s => toPSTDateString(s.started_at) === today),
+      freeTime: freeTime.error ? prev.freeTime : ((freeTime.data || []) as (FreeTimeGrant & { child_id: string })[]),
+      moreTime: moreTime.error ? prev.moreTime : ((moreTime.data || []) as (TimeAdd & { child_id: string })[]),
+      seen: devices.error ? prev.seen : seen,
+    }));
+  }, [idsKey]);
+  useEffect(() => {
+    const load = () => { loadDone(); loadLive(); };
+    load();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") load(); }, 60_000);
+    const onVisible = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [loadDone, loadLive]);
 
-  const childNowNext = useMemo(() => {
-    const out: Record<string, { now?: string; next?: string }> = {};
+
+  // What each child's day is doing right now (utils/childStatus), read the way the MyToki's plan
+  // reads it: floating tasks placed, one-day changes and days off counted, Start taps, given free
+  // time and added minutes applied. Reading the tasks' own start times missed every floating
+  // task: "Nothing scheduled" in the middle of Ayat Homework, and Next skipping Shower (2026-12-08).
+  const statusByChild = useMemo(() => {
+    const out: Record<string, ChildStatus> = {};
     // Pacific time, like the child's screen and the alerts.
-    const now = getPSTDate();
-    const todayStr = format(now, "yyyy-MM-dd");
-    const currentTime = format(now, "HH:mm");
+    const pst = getPSTDate();
+    const todayStr = format(pst, "yyyy-MM-dd");
+    const nowMin = pst.getHours() * 60 + pst.getMinutes();
     for (const child of children) {
-      if (isRestDate(child, todayStr)) {
-        out[child.id] = { now: "Rest day" };
-        continue;
-      }
-      // The day as the day page and the MyToki plan it (buildTodaysSchedule): tasks that float
-      // get their place, one-day changes and days off count, and what is done is out of the
-      // way. Reading the tasks' own start times missed every floating task: "Nothing
-      // scheduled" in the middle of Ayat Homework, and Next skipping Shower (2026-12-08).
       const childHolidays = holidays.filter(h => h.child_id === child.id);
       const todaysHoliday = childHolidays.find(h => todayStr >= h.date && todayStr <= (h.end_date || h.date));
-      const tasks = buildTodaysSchedule({
+      const done = doneToday.filter(c => c.child_id === child.id);
+      const schedule = buildTodaysSchedule({
         tasksWithCompletion: allTasks.filter(t => t.child_id === child.id)
-          .map(t => ({ ...t, isCompleted: doneToday.some(c => c.task_id === t.id) })),
+          .map(t => ({ ...t, isCompleted: done.some(c => c.task_id === t.id) })),
         child,
         holidays: childHolidays,
         todaysHoliday,
-      })
-        .filter(t => t.scheduled_time && !t.isCompleted)
-        .sort((a, b) => a.scheduled_time!.localeCompare(b.scheduled_time!));
-
-      const nowMinutes = now.getHours() * 60 + now.getMinutes();
-      const current = [...tasks].reverse().find(t => {
-        const start = t.scheduled_time!.slice(0, 5);
-        if (start > currentTime) return false;
-        // Only "Now" while the task is actually in progress — bounded by its
-        // duration (default 30 min) so a 7am task doesn't linger all day.
-        const [h, m] = start.split(":").map(Number);
-        return nowMinutes < h * 60 + m + (t.duration || 30);
       });
-      const next = tasks.find(t => t.scheduled_time!.slice(0, 5) > currentTime);
-      const fmt = (t?: Task) => {
-        if (!t) return undefined;
-        const time = formatTime(t.scheduled_time!);
-        return `${t.name} at ${time}`;
-      };
-      // Before an event with get-ready time, getting ready is what's on now.
-      const gettingReady = !current && next && prepMinutes(next) > 0 && (() => {
-        const [h, m] = next.scheduled_time!.slice(0, 5).split(":").map(Number);
-        return nowMinutes >= h * 60 + m - prepMinutes(next);
-      })();
-      out[child.id] = { now: current?.name ?? (gettingReady ? `Getting ready for ${next!.name}` : undefined), next: fmt(next) };
+      out[child.id] = childStatus({
+        schedule,
+        restDay: isRestDate(child, todayStr),
+        starts: live.starts.filter(s => s.child_id === child.id),
+        freeTime: live.freeTime.filter(g => g.child_id === child.id),
+        moreTime: live.moreTime.filter(m => m.child_id === child.id),
+        doneAt: new Map(done.map(c => [c.task_id, toPSTMinutes(c.completed_at)])),
+        today: todayStr,
+        nowMin,
+      });
     }
     return out;
-  }, [allTasks, children, doneToday, holidays, now]);
+    // `now` ticks once a minute so the line keeps up with the clock.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allTasks, children, doneToday, holidays, live, now]);
 
   // Parent-only appointments (teacher conference, doctor visit) within the
   // same 14-day window the task-derived events use.
@@ -293,7 +330,7 @@ const Dashboard = () => {
         <OnboardingSlides
           open={showOnboarding}
           onDone={dismissOnboarding}
-          finishLabel="Add Your Child"
+          finishLabel="Add your child"
           onFinish={() => navigate("/setup")}
         />
         {/* Settings (household, PIN, sign out) is reachable before any child
@@ -316,7 +353,7 @@ const Dashboard = () => {
           <p className="text-focus-muted text-14 mb-6">Add your first child to get started.</p>
           <Button size="lg" onClick={() => navigate("/setup")} className="gap-2">
             <Plus className="w-5 h-5" />
-            Add Your First Child
+            Add your first child
           </Button>
           <p className="text-12 text-focus-muted mt-5 max-w-[16rem] mx-auto">
             Joining a family that's already set up? Open the invite link you were sent instead.
@@ -358,13 +395,13 @@ const Dashboard = () => {
               •••
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={8}>
-              <DropdownMenuItem onSelect={() => navigate("/")}>
+              <DropdownMenuItem onSelect={() => navigate("/kids")}>
                 <Users aria-hidden />
-                Kids&apos; Screen
+                Kids&apos; screen
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate("/setup")}>
                 <Plus aria-hidden />
-                Add Child
+                Add child
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => navigate("/settings")}>
@@ -387,16 +424,18 @@ const Dashboard = () => {
             <ChildRow
               key={child.id}
               child={child}
-              now={childNowNext[child.id]?.now}
-              next={childNowNext[child.id]?.next}
-              pending={tasksPending}
+              status={tasksPending ? undefined : statusByChild[child.id]}
+              seen={child.id in live.seen ? seenAgo(live.seen[child.id], now.getTime()) ?? "MyToki not seen yet" : undefined}
               onOpen={() => navigate(`/child-dashboard/${child.id}`)}
             />
           ))}
         </section>
 
+        {/* What is waiting on a grown-up: reward asks and stars to give. Nothing waiting, nothing shown. */}
+        <WaitingForYou kids={children} tasks={allTasks} doneToday={doneToday} chipClass={childIdToBadge} onChanged={loadDone} />
+
         {/* Upcoming events (Figma 390:3629 / 390:3631) */}
-        <h2 className="pt-1 text-16 leading-[22px] font-semibold text-focus-text">Upcoming Events</h2>
+        <h2 className="pt-1 text-16 leading-[22px] font-semibold text-focus-text">Upcoming events</h2>
         <section className="flex flex-col gap-2 pb-sp-5">
           {upcomingEvents.length === 0 ? (
             <div className="rounded-[16px] bg-focus-surface px-[14px] py-3 text-13 text-focus-muted">
@@ -426,17 +465,31 @@ const Dashboard = () => {
   );
 };
 
+// The status line's colour says how the day is going without a word more.
+const STATUS_TONE: Record<ChildStatus["kind"], string> = {
+  now: "text-[#9ebeff]",
+  getting_ready: "text-[#9ebeff]",
+  waiting: "text-focus-amber",
+  late: "text-focus-amber",
+  not_up: "text-focus-amber",
+  free: "text-focus-mint",
+  free_given: "text-focus-mint",
+  asleep: "text-focus-muted",
+  rest: "text-focus-muted",
+  none: "text-focus-muted",
+};
+
 function ChildRow({
   child,
-  now,
-  next,
-  pending,
+  status,
+  seen,
   onOpen,
 }: {
   child: Child;
-  now?: string;
-  next?: string;
-  pending?: boolean;
+  /** What their day is doing right now; undefined while it loads. */
+  status?: ChildStatus;
+  /** "MyToki seen 2 min ago"; undefined when no MyToki is connected. */
+  seen?: string;
   onOpen: () => void;
 }) {
   return (
@@ -454,12 +507,14 @@ function ChildRow({
       {/* Info */}
       <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
         <p className="text-20 leading-tight text-focus-text truncate">{child.name}</p>
-        <p className="text-12 font-medium text-[#9ebeff] truncate">
-          Now: {now || (pending ? "—" : "Nothing scheduled")}
+        <p className={`text-13 font-semibold truncate ${status ? STATUS_TONE[status.kind] : "text-focus-muted"}`} aria-live="polite">
+          {status ? status.line : "One moment…"}
         </p>
-        <p className="text-12 font-medium text-[#9ebeff] truncate">
-          Next: {next || "—"}
-        </p>
+        {(status?.next || seen) && (
+          <p className="text-12 leading-4 text-focus-muted truncate">
+            {[status?.next ? `Next: ${status.next}` : null, seen].filter(Boolean).join(" · ")}
+          </p>
+        )}
       </div>
 
       {/* Stars */}

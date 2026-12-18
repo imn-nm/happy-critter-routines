@@ -223,7 +223,7 @@ const HolidayFormDialog = ({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="ghost" disabled={isLoading} className="h-11 px-5 rounded-[14px] bg-focus-lime text-[14px] font-semibold text-focus-bg hover:bg-focus-lime/90">
+            <Button type="submit" variant="primary" disabled={isLoading} className="h-11 px-5 rounded-[14px] bg-focus-lime text-[14px] font-semibold text-focus-bg hover:bg-focus-lime/90">
               {isLoading ? 'Saving…' : holiday ? 'Update Holiday' : 'Add Holiday'}
             </Button>
           </DialogFooter>

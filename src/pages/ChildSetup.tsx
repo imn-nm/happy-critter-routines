@@ -264,7 +264,7 @@ const ChildSetup = () => {
                 <div>
                   <Label htmlFor="setup-age" className="text-focus-muted text-14 font-semibold mb-1.5 block">Age</Label>
                   <Input id="setup-age" type="number" inputMode="numeric" min="3" max="18" value={age}
-                    onChange={(e) => { setAge(e.target.value); setPackKeys(null); }} placeholder="—" />
+                    onChange={(e) => { setAge(e.target.value); setPackKeys(null); }} placeholder="Age" />
                 </div>
               </div>
               {age && !isNaN(ageNum) && (ageNum < 3 || ageNum > 18) && (
@@ -418,7 +418,7 @@ const ChildSetup = () => {
               </Button>
             ) : (
               <Button variant="primary" size="md" onClick={finish} disabled={busy} className="gap-1.5">
-                Use This Routine
+                Use this routine
               </Button>
             )}
           </div>
@@ -432,7 +432,7 @@ const ChildSetup = () => {
             <AlertDialogDescription>Everything you've entered so far will be lost.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep Editing</AlertDialogCancel>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
             <AlertDialogAction className="bg-focus-coral hover:bg-focus-coral/90" onClick={async () => { await discardDraft(); navigate("/parent"); }}>Discard</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

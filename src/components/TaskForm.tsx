@@ -1444,7 +1444,7 @@ const TaskForm = ({ task, onSave, onCancel, onDelete, isEdit = false, currentDat
             );
           })}
           <Button type="button" size="sm" variant="secondary" className="min-h-11 self-start mt-1" onClick={() => addSteps(remainingIdeas)}>
-            Add All Ideas
+            Add all ideas
           </Button>
         </div>
       )}
@@ -1544,7 +1544,7 @@ const TaskForm = ({ task, onSave, onCancel, onDelete, isEdit = false, currentDat
             <Popover open={starsChipOpen} onOpenChange={setStarsChipOpen}>
               <PopoverTrigger asChild>
                 <button type="button" className={extraChipClass} aria-pressed={coinCount > 0}>
-                  <Star className="w-4 h-4 text-focus-lime" aria-hidden />
+                  <Star className="w-4 h-4 text-focus-star" aria-hidden />
                   {coinCount > 0 ? `Stars · ${coinCount}` : 'Stars'}
                 </button>
               </PopoverTrigger>
@@ -1795,7 +1795,7 @@ const TaskForm = ({ task, onSave, onCancel, onDelete, isEdit = false, currentDat
                       onClick={() => onDelete(task.id, 'all')}
                       className="w-full"
                     >
-                      Delete All Repeats
+                      Delete all repeats
                     </Button>
                   </>
                 ) : (
@@ -1806,7 +1806,7 @@ const TaskForm = ({ task, onSave, onCancel, onDelete, isEdit = false, currentDat
                     onClick={() => onDelete(task.id, 'all')}
                     className="w-full"
                   >
-                    Delete Permanently
+                    Delete permanently
                   </Button>
                 )}
                 <Button

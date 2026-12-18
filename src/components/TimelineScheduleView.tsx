@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { createPortal } from 'react-dom';
 import { timelineCollisionDetection } from '@/utils/timelineCollision';
 import { Card } from '@/components/ui/card';
@@ -127,6 +128,13 @@ interface TimelineScheduleViewProps {
   hideHeader?: boolean;
   /** The day as laid out here (tasks and free time), for the add-task sheet's "when". */
   onDayRows?: (rows: DayRow[]) => void;
+  /**
+   * "More time" from the host's Right now row: a sheet with the same +5 / +10 / +15 as the + beside
+   * a row, for the task that is on now (or the next ones). It lives here because the day's rows and
+   * the minutes already added are here.
+   */
+  moreTimeOpen?: boolean;
+  onMoreTimeOpenChange?: (open: boolean) => void;
 }
 
 interface TimelineEvent {
@@ -231,18 +239,24 @@ const DroppableTickSlot = ({ tickTime, label, isHour, isHovered, inWindow, isSta
 
 /**
  * Current-time marker: a pink pill with the clock time and a 2px pink rule.
- * Between rows the pill leads. Across a running card (overCard) the dot and
- * line come first and the time sits at the far end, so it never covers the
- * card's own start time.
+ * Between rows the pill leads and the rule runs to the card's far edge.
+ * Beside a row that is on now (overCard) it stays in the time gutter and ends
+ * at the card's near edge, so it never strikes through the card or covers
+ * what is on it ("+ Add", the start time). The gutter of a free-time row is
+ * empty, so the time fits there (inGap); beside a task the row's own start
+ * time stays readable and the marker is a dot and a short rule.
  */
-const NowLine = ({ label, overCard = false }: { label: string; overCard?: boolean }) =>
+const NowLine = ({ label, overCard = false, inGap = false }: { label: string; overCard?: boolean; inGap?: boolean }) =>
   overCard ? (
     <div className="flex items-center pointer-events-none" aria-label={`Now, ${label}`}>
-      <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-focus-pink" />
+      {inGap ? (
+        <span className="shrink-0 px-1.5 py-0.5 rounded-pill bg-focus-pink text-focus-bg text-[11px] leading-4 font-semibold tabular-nums whitespace-nowrap">
+          {label}
+        </span>
+      ) : (
+        <span className="shrink-0 w-2.5 h-2.5 rounded-full bg-focus-pink" />
+      )}
       <span className="flex-1 h-[2px] bg-focus-pink" />
-      <span className="shrink-0 px-2 py-0.5 rounded-pill bg-focus-pink text-focus-bg text-[12px] leading-4 font-semibold tabular-nums whitespace-nowrap">
-        {label}
-      </span>
     </div>
   ) : (
     <div className="flex items-center gap-2 pointer-events-none" aria-label={`Now, ${label}`}>
@@ -433,8 +447,8 @@ const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleComple
           it opens the event, where the time and steps are set. */}
       {event.type === 'prep' ? (
         <div className="flex items-stretch gap-[10px]">
-          <div className="w-[50px] shrink-0 flex items-center justify-end">
-            <span className="text-[12px] leading-4 text-focus-muted tabular-nums whitespace-nowrap">{formatTime(event.time)}</span>
+          <div className="relative z-[1] w-[50px] shrink-0 flex items-center justify-end">
+            <span className="bg-focus-bg pl-1 text-[12px] leading-4 text-focus-muted tabular-nums whitespace-nowrap">{formatTime(event.time)}</span>
           </div>
           <button
             type="button"
@@ -668,7 +682,7 @@ const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleComple
                   onClick={(e) => { e.stopPropagation(); onToggleCompletion(event.task!.id); }}
                   className={rowActionClass}
                 >
-                  Mark Done
+                  Mark done
                 </button>
               );
             }
@@ -678,14 +692,15 @@ const SortableTimelineEvent = ({ event, onEditTask, onDeleteTask, onToggleComple
           return (
             <motion.div className="flex items-center gap-[10px]" initial={isCurrent ? { opacity: 0, x: -8 } : false} animate={{ opacity: 1, x: 0 }} transition={springs.gentle}>
               {/* Start time — 50px column outside the card */}
-              <div className="w-[50px] shrink-0 flex flex-col items-end whitespace-nowrap">
+              {/* Just above the "now" rule (and under the sticky bars), on the page colour: the rule passes behind the time. */}
+              <div className="relative z-[1] w-[50px] shrink-0 flex flex-col items-end whitespace-nowrap">
                 <span className={cn(
-                  "text-[15px] leading-5 font-semibold tabular-nums",
+                  "bg-focus-bg pl-1 text-[15px] leading-5 font-semibold tabular-nums",
                   event.isCompleted ? "text-focus-muted" : "text-focus-text"
                 )}>
                   {hourPart}
                 </span>
-                <span className="text-[12px] leading-4 text-focus-muted">{floats ? 'floats' : ampmPart}</span>
+                <span className="bg-focus-bg pl-1 text-[12px] leading-4 text-focus-muted">{floats ? 'floats' : ampmPart}</span>
               </div>
 
               <div
@@ -939,6 +954,8 @@ const TimelineScheduleView = ({
   todoTrayOffset = 0,
   hideHeader = false,
   onDayRows,
+  moreTimeOpen = false,
+  onMoreTimeOpenChange,
 }: TimelineScheduleViewProps) => {
   const [currentWeek, setCurrentWeek] = useState(getPSTDate());
   const [selectedDay, setSelectedDay] = useState(currentDate);
@@ -1022,7 +1039,7 @@ const TimelineScheduleView = ({
     const result = await toggleCompletion(taskId, dateStr);
     if (result && !result.done && result.starsBack > 0) {
       const n = result.starsBack;
-      toast({ title: `Took back ${n} star${n === 1 ? '' : 's'}`, description: `${child.name}'s task is no longer marked done.` });
+      toast({ title: `Took back ${n} star${n === 1 ? '' : 's'}`, description: 'The task is no longer marked done.' });
     }
   };
 
@@ -1040,7 +1057,7 @@ const TimelineScheduleView = ({
       // Recorded and paid together, and only while none are given, so a
       // second tap or the other parent can't give the same stars again.
       if (!(await giveStars(completion.id, stars, note))) return;
-      toast({ title: `+${stars} star${stars === 1 ? '' : 's'} for ${child.name}!` });
+      toast({ title: `${stars} star${stars === 1 ? '' : 's'} given` });
     } catch (error) {
       console.error('Error giving stars:', error);
       toast({ title: "Couldn't give stars", description: 'Please try again.', variant: 'destructive' });
@@ -1618,6 +1635,16 @@ const TimelineScheduleView = ({
   })();
   const nowLabel = formatTimeSpaced(minutesToTimeStr(nowMinutes));
 
+  // More time goes on a task of today that isn't over (nothing comes after Bedtime to make room).
+  const canAddTime = (event: TimelineEvent) =>
+    isPSTToday(selectedDay) && !dayHasPassed && !!event.task && event.type !== 'gap' && event.type !== 'prep'
+    && !event.isCompleted && event.name !== 'Bedtime' && startOfEvent(event) + (event.duration ?? 0) > nowMinutes;
+  // For the "More time" sheet: the task that is on now first, then the next two.
+  const moreTimeChoices = allEvents.filter(canAddTime).slice(0, 3);
+  const [moreTimeFor, setMoreTimeFor] = useState<string | null>(null);
+  const moreTimeTarget = moreTimeChoices.find(e => e.task!.id === moreTimeFor) ?? moreTimeChoices[0] ?? null;
+  const moreTimeAdded = moreTimeTarget ? addedToday.get(moreTimeTarget.task!.id) ?? 0 : 0;
+
   // Morning / Afternoon / Evening sections, by start time (before 12:00,
   // 12:00–17:00, from 17:00).
   type SectionKey = 'morning' | 'afternoon' | 'evening';
@@ -2057,10 +2084,11 @@ const TimelineScheduleView = ({
                             {nowOverAt != null && (
                               <div
                                 ref={nowMarkerRef}
-                                className="absolute left-0 right-[42px] z-20 -translate-y-1/2 pointer-events-none"
+                                // The time gutter (50px) and its gap (10px): up to the card's edge, no further.
+                                className="absolute left-0 w-[60px] z-0 -translate-y-1/2 pointer-events-none"
                                 style={{ top: `${nowOverAt * 100}%` }}
                               >
-                                <NowLine overCard label={nowLabel} />
+                                <NowLine overCard inGap={event.type === 'gap'} label={nowLabel} />
                               </div>
                             )}
                             <SortableTimelineEvent
@@ -2080,9 +2108,7 @@ const TimelineScheduleView = ({
                               isPast={dayHasPassed || (isPSTToday(selectedDay) && startOfEvent(event) <= nowMinutes && (event.pinned ?? !!event.task?.scheduled_time))}
                               pastUntil={pastUntil}
                               addedMinutes={event.task ? addedToday.get(event.task.id) ?? 0 : 0}
-                              // today, on a task that isn't over (nothing comes after Bedtime to make room)
-                              onAddTime={isPSTToday(selectedDay) && !dayHasPassed && event.type !== 'gap' && !event.isCompleted && event.name !== 'Bedtime'
-                                && startOfEvent(event) + (event.duration ?? 0) > nowMinutes ? handleAddTime : undefined}
+                              onAddTime={canAddTime(event) ? handleAddTime : undefined}
                               onTakeBackTime={handleTakeBackTime}
                             />
                           </div>
@@ -2139,14 +2165,78 @@ const TimelineScheduleView = ({
         onEdit={(task) => onEditTask?.(task)}
         onGiveStars={handleGiveStars}
       />
+      {/* "More time" from the Right now row: the same adds as the + beside a row. */}
+      <Dialog open={moreTimeOpen} onOpenChange={(o) => { if (!o) setMoreTimeFor(null); onMoreTimeOpenChange?.(o); }}>
+        <DialogContent variant="center" className="max-w-[335px]">
+          <DialogTitle className="text-[18px] font-semibold">More time</DialogTitle>
+          {moreTimeTarget ? (
+            <>
+              <DialogDescription className="text-[13px] text-focus-muted">
+                Today only. What comes after moves later. School, events and bedtime stay where they are.
+              </DialogDescription>
+              {moreTimeChoices.length > 1 ? (
+                <div role="radiogroup" aria-label="Which task" className="flex flex-col gap-1.5 pt-sp-2">
+                  {moreTimeChoices.map(e => {
+                    const chosen = e.id === moreTimeTarget.id;
+                    const onNow = startOfEvent(e) <= nowMinutes;
+                    return (
+                      <button
+                        key={e.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={chosen}
+                        onClick={() => setMoreTimeFor(e.task!.id)}
+                        className={cn(
+                          "min-h-11 flex items-center gap-2 rounded-[14px] px-3.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender",
+                          chosen ? "bg-focus-lavender/20 ring-1 ring-focus-lavender" : "bg-focus-surface hover:bg-focus-raised",
+                        )}
+                      >
+                        <span className="flex-1 min-w-0 truncate text-[15px] font-semibold text-focus-text">{e.name}</span>
+                        <span className="shrink-0 text-[12px] text-focus-muted">{onNow ? 'On now' : formatTimeSpaced(e.time)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="pt-sp-2 text-[15px] font-semibold text-focus-text break-words">{moreTimeTarget.name}</p>
+              )}
+              <div className="grid grid-cols-3 gap-sp-2 pt-sp-1">
+                {[5, 10, 15].map(m => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => { handleAddTime(moreTimeTarget.task!.id, m); setMoreTimeFor(null); onMoreTimeOpenChange?.(false); }}
+                    className="min-h-12 rounded-[14px] bg-focus-lime text-focus-bg text-[15px] font-semibold hover:bg-focus-lime/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+                  >
+                    +{m} min
+                  </button>
+                ))}
+              </div>
+              {moreTimeAdded > 0 && (
+                <button
+                  type="button"
+                  onClick={() => { handleTakeBackTime(moreTimeTarget.task!.id); setMoreTimeFor(null); onMoreTimeOpenChange?.(false); }}
+                  className="min-h-11 rounded-[14px] bg-focus-surface text-[14px] font-semibold text-focus-text hover:bg-focus-raised transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+                >
+                  Take back +{moreTimeAdded} min
+                </button>
+              )}
+            </>
+          ) : (
+            <DialogDescription className="text-[13px] text-focus-muted">
+              Nothing left today to add time to.
+            </DialogDescription>
+          )}
+        </DialogContent>
+      </Dialog>
       <ParentNoteDialog
         open={!!starAsk}
         onOpenChange={o => { if (!o) setStarAsk(null); }}
-        title={starAsk ? `Give ${child.name} ${starAsk.stars} star${starAsk.stars === 1 ? '' : 's'}?` : ''}
-        description={`${child.name} sees your note with the stars, then it goes away.`}
+        title={starAsk ? `Give ${starAsk.stars} star${starAsk.stars === 1 ? '' : 's'}?` : ''}
+        description="They see your note with the stars, then it goes away."
         noteLabel="Why? (optional)"
         placeholder="You got ready all by yourself!"
-        confirmLabel="Give Stars"
+        confirmLabel="Give stars"
         onConfirm={note => starAsk ? giveStarsNow(starAsk.taskId, starAsk.stars, note) : undefined}
       />
     </div>

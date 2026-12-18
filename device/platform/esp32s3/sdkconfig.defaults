@@ -54,6 +54,9 @@ CONFIG_LV_USE_FLEX=y
 CONFIG_LV_GRADIENT_MAX_STOPS=3
 CONFIG_LV_USE_THEME_DEFAULT=n
 CONFIG_LV_USE_LOG=n
+# A failed LVGL check restarts the chip instead of freezing the screen for good (main/lv_assert_reset.h;
+# the path is from LVGL's own src/misc folder, where the file that includes it lives).
+CONFIG_LV_ASSERT_HANDLER_INCLUDE="../../../../main/lv_assert_reset.h"
 CONFIG_LV_USE_SYSMON=n
 CONFIG_LV_USE_PERF_MONITOR=n
 

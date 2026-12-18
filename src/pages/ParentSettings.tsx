@@ -15,7 +15,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useChildren, type Child } from "@/hooks/useChildren";
 import PetAvatar from "@/components/PetAvatar";
 import CritterPicker from "@/components/critters/CritterPicker";
-import { getPet, type PetId } from "@/components/pets/petCatalog";
+import { getPet, offeredPets, type PetId } from "@/components/pets/petCatalog";
 import HouseholdSettings from "@/components/HouseholdSettings";
 import ParentPinSettings from "@/components/ParentPinSettings";
 import CalendarConnect from "@/components/CalendarConnect";
@@ -109,7 +109,7 @@ const ParentSettings = () => {
             className="tap-target self-start flex items-center gap-2 min-h-11 text-14 text-focus-lavender hover:underline"
           >
             <PlayCircle className="w-4 h-4" />
-            Replay Welcome Tour
+            Replay welcome tour
           </button>
 
           <button
@@ -118,7 +118,7 @@ const ParentSettings = () => {
             className="tap-target self-start flex items-center gap-2 min-h-11 text-14 text-focus-coral hover:underline"
           >
             <LogOut className="w-4 h-4" />
-            Sign Out
+            Sign out
           </button>
         </section>
 
@@ -132,7 +132,7 @@ const ParentSettings = () => {
             </p>
             <DialogFooter className="gap-sp-2 pt-sp-2">
               <Button type="button" variant="secondary" onClick={() => setConfirmSignOut(false)}>Cancel</Button>
-              <Button type="button" variant="destructive" onClick={async () => { await signOut(); navigate("/"); }}>Sign Out</Button>
+              <Button type="button" variant="destructive" onClick={async () => { await signOut(); navigate("/"); }}>Sign out</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -159,7 +159,7 @@ const ParentSettings = () => {
             <h2 className="text-14 font-semibold text-focus-text">Children</h2>
             <Button size="sm" onClick={() => navigate("/setup")} className="gap-1.5">
               <Plus className="w-4 h-4" />
-              Add Child
+              Add child
             </Button>
           </div>
 
@@ -264,7 +264,7 @@ function EditableRow({
         text: type === "email" ? "Check your inbox to confirm the change." : "Saved.",
       });
     } catch (e: any) {
-      setMsg({ kind: "err", text: e?.message ?? "Failed to save." });
+      setMsg({ kind: "err", text: e?.message ?? "Couldn't save that. Please try again." });
     } finally {
       setBusy(false);
     }
@@ -289,7 +289,7 @@ function EditableRow({
               className="h-11 px-3 mt-1"
             />
           ) : (
-            <p className="text-14 text-focus-text truncate">{value || "—"}</p>
+            <p className="text-14 text-focus-text truncate">{value || "Not set"}</p>
           )}
         </div>
         {editing ? (
@@ -415,7 +415,7 @@ function EditChildDialog({
         pet_color: petColor,
       });
     } catch (e: any) {
-      setErr(e?.message ?? "Failed to save.");
+      setErr(e?.message ?? "Couldn't save that. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -451,6 +451,7 @@ function EditChildDialog({
           <div className="flex flex-col gap-1.5">
             <Label className="text-12 text-focus-muted">Buddy</Label>
             <CritterPicker
+              pets={offeredPets(child?.petType, petType)}
               value={petType}
               colour={petColor}
               onChange={(id, colour) => { setPetType(id); setPetColor(colour); }}

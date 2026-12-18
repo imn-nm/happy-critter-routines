@@ -119,9 +119,10 @@
   // The device's sound slider: 34 (its default) plays as written, and each step is half a dB as on
   // the board, up to three times as loud here (a computer's speakers have no more to give cleanly).
   let soundLevel = 1, soundPct = 34;
-  function tone(freq, start, dur, gain = 0.12, type = 'sine') {
-    if (soundLevel <= 0) return;
-    gain *= soundLevel;
+  function tone(freq, start, dur, gain = 0.12, type = 'sine', least = 0) {
+    const level = Math.max(soundLevel, least);
+    if (level <= 0) return;
+    gain *= level;
     audio ||= new AudioContext();
     const t = audio.currentTime + start;
     const o = audio.createOscillator(), g = audio.createGain();
@@ -133,7 +134,8 @@
     o.start(t); o.stop(t + dur + 0.05);
   }
   // The morning alarm: C5 E5 G5 E5 like a music box, every 2 s while it rings (the app loops it).
-  function alarmPhrase(gain) { [523, 659, 784, 659].forEach((f, i) => tone(f, i * 0.22, 0.6, gain)); }
+  // As on the board, it never plays under a new MyToki's level (34, which is 1 here), slider at 0 or not.
+  function alarmPhrase(gain) { [523, 659, 784, 659].forEach((f, i) => tone(f, i * 0.22, 0.6, gain, 'sine', 1)); }
   const SOUNDS = [
     () => { tone(660, 0, 0.18); tone(880, 0.12, 0.25); },                 // start
     () => { tone(784, 0, 0.14); tone(988, 0.1, 0.14); tone(1319, 0.2, 0.35); }, // done

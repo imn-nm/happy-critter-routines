@@ -13,7 +13,21 @@ export const closeButtonClass =
 export const closeIconClass = "h-5 w-5";
 
 /**
- * The backdrop behind every popup, drawer, menu and overlay: #0A0C16 at 85%
- * with a blur, covering the page (never the popup itself).
+ * The backdrop behind dialogs, sheets and drawers: #0A0C16 at 85% with a
+ * blur, covering the page (never the popup itself).
  */
 export const scrimClass = "bg-focus-scrim/85 backdrop-blur-md";
+
+/**
+ * Behind menus and popovers: a light dim with no blur, so the page stays
+ * readable while a small list is open. It still takes the outside tap that
+ * closes the menu.
+ */
+export const lightScrimClass = "bg-focus-scrim/25";
+
+/**
+ * A main (filled) button that can't be pressed yet: a grey surface with muted
+ * words. Fading the lime to half strength made a muddy olive.
+ */
+export const disabledFillClass =
+  "disabled:bg-focus-raised/60 disabled:text-focus-muted/60 disabled:hover:bg-focus-raised/60 disabled:opacity-100";

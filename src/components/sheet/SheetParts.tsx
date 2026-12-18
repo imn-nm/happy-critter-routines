@@ -233,8 +233,8 @@ export const StarStepper = ({ value, onChange, max }: { value: number; onChange:
         <Minus className="w-4 h-4" />
       </button>
       <div className="flex flex-1 min-w-0 items-center justify-center gap-2" aria-live="polite">
-        <Star className="w-4 h-4 text-focus-lime fill-focus-lime" strokeWidth={0} aria-hidden />
-        <span className="text-20 font-semibold leading-9 text-focus-lime tabular-nums">{value}</span>
+        <Star className="w-4 h-4 text-focus-star fill-focus-star" strokeWidth={0} aria-hidden />
+        <span className="text-20 font-semibold leading-9 text-focus-star tabular-nums">{value}</span>
         <span className="sr-only">{value === 1 ? "star" : "stars"}</span>
       </div>
       <button type="button" onClick={() => onChange(Math.min(max, value + 1))} disabled={value >= max} aria-label="Add star" className={stepperButton}>

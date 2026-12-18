@@ -7,12 +7,13 @@ int day_parse_hhmm(const char *s)
 {
     if (!s) return -1;
     int h = 0, m = 0, n = 0;
-    while (*s >= '0' && *s <= '9') { h = h * 10 + (*s++ - '0'); n++; }
+    /* two digits at most each (a long run of digits overflowed), and nothing after 24:00 */
+    while (*s >= '0' && *s <= '9') { if (++n > 2) return -1; h = h * 10 + (*s++ - '0'); }
     if (!n || *s != ':') return -1;
     s++;
     n = 0;
-    while (*s >= '0' && *s <= '9') { m = m * 10 + (*s++ - '0'); n++; }
-    if (!n || h > 24 || m > 59) return -1;
+    while (*s >= '0' && *s <= '9') { if (++n > 2) return -1; m = m * 10 + (*s++ - '0'); }
+    if (!n || h > 24 || m > 59 || (h == 24 && m)) return -1;
     return h * 60 + m;
 }
 
@@ -29,7 +30,7 @@ static void copy(char *dst, size_t n, const cJSON *obj, const char *key)
 static int num(const cJSON *obj, const char *key, int def)
 {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
-    return cJSON_IsNumber(v) ? (int)v->valuedouble : def;
+    return cJSON_IsNumber(v) ? v->valueint : def;   /* cJSON keeps it within an int: a huge number is not cast */
 }
 
 static bool flag(const cJSON *obj, const char *key)
@@ -133,6 +134,8 @@ bool day_parse(const char *json, size_t len, day_plan_t *out)
         const cJSON *steps = cJSON_GetObjectItemCaseSensitive(t, "steps"), *s;
         cJSON_ArrayForEach(s, steps) {
             if (k->nsteps >= DAY_MAX_STEPS) break;
+            const cJSON *txt = cJSON_GetObjectItemCaseSensitive(s, "text");
+            if (!cJSON_IsString(txt) || !txt->valuestring[0]) continue;   /* not a step: no blank row to tick */
             day_step_t *st = &k->steps[k->nsteps++];
             copy(st->id, sizeof st->id, s, "id");
             copy(st->text, sizeof st->text, s, "text");
@@ -212,6 +215,8 @@ bool day_parse(const char *json, size_t len, day_plan_t *out)
     free(p);
     return true;
 }
+
+void day_sort(day_plan_t *p) { qsort(p->tasks, p->ntasks, sizeof(day_task_t), cmp_task); }
 
 int day_task_index(const day_plan_t *p, const char *id)
 {

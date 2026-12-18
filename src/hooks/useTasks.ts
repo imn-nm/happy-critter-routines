@@ -152,8 +152,8 @@ export const useTasks = (childId?: string) => {
     } catch (error) {
       console.error('Error fetching tasks:', error);
       toast({
-        title: "Error",
-        description: "Failed to load tasks",
+        title: "Couldn't load the tasks",
+        description: "Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -240,16 +240,15 @@ export const useTasks = (childId?: string) => {
       // A child's event goes on the family's Google Calendar too.
       if (data.is_event) void scheduleCalendarAutoSyncForMe();
       toast({
-        title: "Success",
-        description: `Task "${taskData.name}" has been added!`,
+        title: `${taskData.name} added`,
       });
 
       return data;
     } catch (error: any) {
       console.error('Error adding task:', error);
       toast({
-        title: "Error",
-        description: error?.message || "Failed to add task",
+        title: "Couldn't add the task",
+        description: error?.message || "Please try again.",
         variant: "destructive",
       });
       throw error;
@@ -307,8 +306,8 @@ export const useTasks = (childId?: string) => {
       // Revert optimistic update on failure
       fetchTasks();
       toast({
-        title: "Error",
-        description: error?.message || "Failed to update task",
+        title: "Couldn't save the task",
+        description: error?.message || "Please try again.",
         variant: "destructive",
       });
       throw error;
@@ -331,16 +330,15 @@ export const useTasks = (childId?: string) => {
       if (removed?.is_event) void scheduleCalendarAutoSyncForMe();
 
       toast({
-        title: "Success",
-        description: "Task has been deleted",
+        title: "Task deleted",
       });
     } catch (error) {
       console.error('Error deleting task:', error);
       // Revert optimistic update on failure
       fetchTasks();
       toast({
-        title: "Error",
-        description: "Failed to delete task",
+        title: "Couldn't delete the task",
+        description: "Please try again.",
         variant: "destructive",
       });
       throw error;
@@ -461,8 +459,8 @@ export const useTasks = (childId?: string) => {
       fetchTasks();
       
       toast({
-        title: "Error",
-        description: "Failed to reorder tasks",
+        title: "Couldn't save the new order",
+        description: "Please try again.",
         variant: "destructive",
       });
     }

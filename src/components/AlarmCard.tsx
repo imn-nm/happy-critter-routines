@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { TimeTile } from "@/components/sheet/SheetParts";
 import { fmtTime } from "@/components/sheet/sheetStyles";
 import { useHolidays } from "@/hooks/useHolidays";
+import { useRingMyToki } from "@/hooks/useRingMyToki";
 import type { Child } from "@/hooks/useChildren";
 import { alarmOn, wakeOn } from "@/utils/alarm";
 import { isRestDate } from "@/utils/restDays";
@@ -92,21 +93,8 @@ const AlarmCard = ({ child, date, onUpdateChild, onChanged }: Props) => {
     }
   };
 
-  // "Ring MyToki now": a ping. Within about half a minute (its next look at the day) MyToki plays the
-  // alarm's sound over whatever it is showing, for up to 30 s; a touch or its button stops it. It is
-  // not the alarm: no sleeping, no "You're up!", and wake-up doesn't move.
-  const [testing, setTesting] = useState(false);
-  const ringNow = async () => {
-    setTesting(true);
-    try {
-      await onUpdateChild(child.id, { alarm_test_at: new Date().toISOString() });
-      toast.success("MyToki will ring in a moment, for up to 30 seconds. A tap or its button stops it.");
-    } catch {
-      toast.error("Couldn't reach MyToki. Please try again.");
-    } finally {
-      setTesting(false);
-    }
-  };
+  // "Ring MyToki now" (hooks/useRingMyToki): a ping, not the alarm.
+  const { ring: ringNow, ringing: testing } = useRingMyToki(child.id, onUpdateChild);
 
   const Icon = rings ? AlarmClock : AlarmClockOff;
   const rows = [
@@ -175,7 +163,7 @@ const AlarmCard = ({ child, date, onUpdateChild, onChanged }: Props) => {
             type="button"
             onClick={save}
             disabled={busy || !!problem}
-            className="min-h-12 rounded-[14px] bg-focus-lime text-focus-bg text-[15px] font-semibold disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+            className="min-h-12 rounded-[14px] bg-focus-lime text-focus-bg text-[15px] font-semibold disabled:bg-focus-raised/60 disabled:text-focus-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
           >
             Save
           </button>

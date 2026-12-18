@@ -139,7 +139,7 @@ const RewardsShop = ({ childId, childName, currentCoins, open, onClose, picture 
               <p className="-mt-sp-2 mb-sp-3 flex items-center justify-end gap-1.5 text-16 font-semibold tabular-nums text-focus-muted">
                 <span className="sr-only">{reserved} of them saved for what you asked for</span>
                 <Clock className="w-5 h-5 text-focus-lavender" aria-hidden />
-                <Star className="w-5 h-5 text-focus-lime fill-current" strokeWidth={0} aria-hidden />
+                <Star className="w-5 h-5 text-focus-star fill-current" strokeWidth={0} aria-hidden />
                 <span aria-hidden>{reserved}</span>
               </p>
             ) : (
@@ -192,7 +192,7 @@ const RewardsShop = ({ childId, childName, currentCoins, open, onClose, picture 
                           )}
                         </div>
                         <div className={picture ? "flex items-center gap-1.5 shrink-0" : "flex items-center gap-1 shrink-0"}>
-                          <Star className={picture ? "w-7 h-7 text-focus-lime fill-current" : "w-4 h-4 text-focus-lime fill-current"} strokeWidth={0} />
+                          <Star className={picture ? "w-7 h-7 text-focus-star fill-current" : "w-4 h-4 text-focus-star fill-current"} strokeWidth={0} />
                           <span className={picture ? "text-24 font-semibold text-focus-text tabular-nums" : "text-14 font-semibold text-focus-text tabular-nums"}>{reward.cost}</span>
                           {picture && <span className="sr-only">stars</span>}
                         </div>

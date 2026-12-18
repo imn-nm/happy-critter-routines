@@ -31,7 +31,7 @@ const copyLink = async (url: string) => {
     await navigator.clipboard.writeText(url);
     toast.success('Invite link copied');
   } catch {
-    toast.error(`Couldn't copy automatically — copy it manually: ${url}`);
+    toast.error(`Couldn't copy it for you. Copy it yourself: ${url}`);
   }
 };
 
@@ -105,7 +105,7 @@ const HouseholdSettings = () => {
             }
           }}
         >
-          Create Household
+          Create household
         </Button>
       </section>
     );

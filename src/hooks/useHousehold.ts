@@ -93,7 +93,7 @@ export const useHousehold = () => {
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['household'] }),
-    onError: (e: any) => toast.error(e?.message ?? 'Failed to save PIN'),
+    onError: (e: any) => toast.error(e?.message ?? "Couldn't save the PIN"),
   });
 
   const createInvite = useMutation({
@@ -118,7 +118,7 @@ export const useHousehold = () => {
       qc.invalidateQueries({ queryKey: ['household_invites'] });
       toast.success('Invite link created');
     },
-    onError: (e: any) => toast.error(e.message ?? 'Failed to create invite'),
+    onError: (e: any) => toast.error(e.message ?? "Couldn't make the invite"),
   });
 
   const redeemInvite = useMutation({

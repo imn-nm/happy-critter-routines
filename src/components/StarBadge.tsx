@@ -3,7 +3,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * The star count badge (Figma 381:3128), used everywhere a child's stars are
- * shown: lime text on a 10% lime fill with a 1px lime border, radius 14, a
+ * shown: amber text on a 10% amber fill with a 1px amber border (focus-star,
+ * the same amber as the stars on the MyToki; lime is kept for actions), radius 14, a
  * 13px ★ and the count in 14px semibold.
  *
  * - As a button (pass onClick) it's 44px tall so it's an easy tap target.
@@ -20,7 +21,7 @@ type StarBadgeProps = {
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children">;
 
 const base =
-  "inline-flex shrink-0 items-center rounded-[14px] border border-focus-lime bg-focus-lime/10 font-semibold text-focus-lime whitespace-nowrap";
+  "inline-flex shrink-0 items-center rounded-[14px] border border-focus-star bg-focus-star/10 font-semibold text-focus-star whitespace-nowrap";
 
 export const StarBadge = forwardRef<HTMLButtonElement, StarBadgeProps>(
   ({ count, size = "md", className, children, onClick, type = "button", ...props }, ref) => {
@@ -43,7 +44,7 @@ export const StarBadge = forwardRef<HTMLButtonElement, StarBadgeProps>(
             base,
             sizing,
             lg ? "h-12" : "h-11",
-            "transition-colors hover:bg-focus-lime/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender",
+            "transition-colors hover:bg-focus-star/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender",
             className,
           )}
           {...props}

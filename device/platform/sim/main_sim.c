@@ -42,6 +42,8 @@ void hal_time_now(hal_time_t *t)
 }
 void hal_request_day(void) { js_request_day(); }
 void hal_send(const char *json) { js_send(json, (int32_t)strlen(json)); }
+static int32_t unsent;   /* the page sends at once; a test can pretend some are still waiting (sim_unsent) */
+int hal_unsent(void) { return (int)unsent; }
 bool hal_store_get(const char *key, char *buf, size_t len)
 {
     return js_store_get(key, (int32_t)strlen(key), buf, (int32_t)len) > 0;
@@ -193,6 +195,9 @@ EXPORT(sim_motion) void sim_motion(float ax, float ay, float az) { mytoki_motion
 
 EXPORT(sim_day) void sim_day(const char *json, int32_t len) { mytoki_day_received(json, (size_t)len); }
 EXPORT(sim_day_failed) void sim_day_failed(int32_t reason) { mytoki_day_failed(reason); }
+/* for tests: the day the board kept from before a restart, and events the server has not taken yet */
+EXPORT(sim_day_cached) void sim_day_cached(const char *json, int32_t len) { mytoki_day_cached(json, (size_t)len); }
+EXPORT(sim_unsent) void sim_unsent(int32_t n) { unsent = n; }
 EXPORT(sim_debug) void sim_debug(const char *cmd) { mytoki_debug(cmd); }
 /* The clip the home screen's pet is playing ("Homework"), or "" while he's off screen, for the
  * panel and tests. */

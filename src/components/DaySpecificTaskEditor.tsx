@@ -206,7 +206,7 @@ const DaySpecificTaskEditor = ({
                   className="w-full gap-1.5"
                 >
                   <Copy className="w-4 h-4" />
-                  Use These Times Every School Day
+                  Use these times every school day
                 </Button>
               </>
             ) : (

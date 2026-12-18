@@ -56,7 +56,7 @@
     </script>
     <script type="module" src="/src/main.tsx" onerror="window.onerror('Module script failed to load','main.tsx',0)"></script>
     <script>
-      // The worker caches every GET, which on a dev server means stale
+      // The worker caches the app's own files, which on a dev server means stale
       // modules survive rebuilds. Never register it on localhost, and tear
       // down any worker left over from an earlier session.
       var isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);

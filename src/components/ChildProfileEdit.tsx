@@ -9,7 +9,7 @@ import { Settings } from "lucide-react";
 import { toast } from "sonner";
 import { Child, useChildren } from "@/hooks/useChildren";
 import PetAvatar from "@/components/PetAvatar";
-import { getPet, petColourName } from "@/components/pets/petCatalog";
+import { getPet, offeredPets, petColourName } from "@/components/pets/petCatalog";
 import CritterPicker from "@/components/critters/CritterPicker";
 import { WEEKEND_KEYS, overridesField, updateAllSystemTaskInstances, weekendDaysLabel, weekendTimeOf, withWeekendTime, type RoutineKey, type WeekendKey } from "@/utils/systemTasks";
 import SchoolScheduleManager from "@/components/SchoolScheduleManager";
@@ -265,7 +265,7 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
       setIsOpen(false);
     } catch (error) {
       console.error('Error updating child profile:', error);
-      toast.error("Failed to save profile. Please try again.");
+      toast.error("Couldn't save profile. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -280,7 +280,7 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
       navigate("/parent", { replace: true });
     } catch (error) {
       console.error('Error deleting child profile:', error);
-      toast.error("Failed to delete profile. Please try again.");
+      toast.error("Couldn't delete profile. Please try again.");
     } finally {
       setDeleting(false);
     }
@@ -313,11 +313,12 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
                 <PetAvatar petType={formData.petType} petColor={formData.pet_color} happiness={child.petHappiness} outfit={child.pet_outfit} size="sm" />
               </div>
               <div className="min-w-0 flex flex-col gap-0.5">
-                <SectionHeading id="q-buddy">{formData.name.trim() || child.name}'s Buddy</SectionHeading>
+                <SectionHeading id="q-buddy">Their buddy</SectionHeading>
                 <Caption>{getPet(formData.petType).name}, {petColourName(formData.petType, formData.pet_color)}</Caption>
               </div>
             </div>
             <CritterPicker
+              pets={offeredPets(child.petType, formData.petType)}
               value={formData.petType}
               colour={formData.pet_color}
               onChange={(petType, pet_color) => setFormData({ ...formData, petType, pet_color })}
@@ -350,7 +351,7 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
                 value={formData.age}
                 onChange={(e) => setFormData({ ...formData, age: e.target.value })}
                 onKeyDown={(e) => e.stopPropagation()}
-                placeholder="—"
+                placeholder="Age"
                 className="[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               />
             </div>
@@ -358,7 +359,7 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
 
           {/* What the child's screen looks like */}
           <section className="flex flex-col gap-2.5">
-            <SectionHeading id="q-sees">What {formData.name.trim() || child.name} Sees</SectionHeading>
+            <SectionHeading id="q-sees">What they see</SectionHeading>
             <DisplayModePicker
               value={formData.display_mode}
               onChange={(display_mode) => setFormData({ ...formData, display_mode })}
@@ -372,10 +373,10 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
             <SectionHeading id="q-late">When They Run Late</SectionHeading>
             <div role="radiogroup" aria-labelledby="q-late" className="grid grid-cols-2 gap-2">
               <ChoiceButton selected={formData.show_worm} onClick={() => setFormData({ ...formData, show_worm: true })} className="rounded-[14px]">
-                Show the Worm
+                Show the worm
               </ChoiceButton>
               <ChoiceButton selected={!formData.show_worm} onClick={() => setFormData({ ...formData, show_worm: false })} className="rounded-[14px]">
-                Keep It Quiet
+                Keep it quiet
               </ChoiceButton>
             </div>
             <Caption>
@@ -458,7 +459,7 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
               ))}
               {onWeekends && weekendsDiffer && (
                 <Button type="button" variant="secondary" size="sm" className="self-start min-h-11" onClick={() => setWeekend({})}>
-                  Use Weekday Times
+                  Use weekday times
                 </Button>
               )}
 
@@ -538,7 +539,7 @@ const ChildProfileEdit = ({ child, onUpdateChild, onDeleteChild, open, onOpenCha
                 </AlertDialogHeader>
                 <AlertDialogFooter className="flex-col sm:flex-row gap-2">
                   <AlertDialogCancel asChild>
-                    <Button type="button" variant="secondary" size="md">Keep It</Button>
+                    <Button type="button" variant="secondary" size="md">Keep it</Button>
                   </AlertDialogCancel>
                   <AlertDialogAction asChild>
                     <Button type="button" variant="destructive" size="md" disabled={deleting} onClick={handleDelete}>

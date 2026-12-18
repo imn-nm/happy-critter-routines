@@ -107,7 +107,7 @@ export const useGoogleCalendar = () => {
           // goes up straight away, not at the next edit.
           scheduleCalendarAutoSync(pendingHouseholdId);
         } catch (e: any) {
-          toast.error(e?.message ?? 'Failed to connect calendar');
+          toast.error(e?.message ?? "Couldn't connect the calendar");
         }
       },
     );

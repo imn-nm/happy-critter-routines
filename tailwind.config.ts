@@ -167,6 +167,8 @@ export default {
 					lime: 'rgb(var(--focus-lime-rgb) / <alpha-value>)',
 					pink: 'rgb(var(--focus-pink-rgb) / <alpha-value>)',
 					amber: 'rgb(var(--focus-amber-rgb) / <alpha-value>)',
+					// Reward stars only.
+					star: 'rgb(var(--focus-star-rgb) / <alpha-value>)',
 					coral: 'rgb(var(--focus-coral-rgb) / <alpha-value>)',
 					alert: 'rgb(var(--focus-alert-rgb) / <alpha-value>)',
 					iris: 'rgb(var(--focus-iris-rgb) / <alpha-value>)',

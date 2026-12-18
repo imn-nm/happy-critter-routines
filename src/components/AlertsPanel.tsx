@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useChildren } from "@/hooks/useChildren";
 import { supabase } from "@/integrations/supabase/client";
 import { realtimeChannel } from "@/lib/realtime";
-import { approveRewardPurchase, denyRewardPurchase, isAlreadyHandled } from "@/hooks/useRewards";
+import { approveRewardPurchase, denyRewardPurchase, fetchPendingRewardAsks, isAlreadyHandled } from "@/hooks/useRewards";
 import { dismissMissed, fetchMissedImportantToday, onMissedDismissed } from "@/utils/missedImportant";
 import { formatTime12 } from "@/utils/formatTime";
 import { cn } from "@/lib/utils";
@@ -71,36 +71,16 @@ const AlertsPanel = ({ open, onClose, childId }: AlertsPanelProps) => {
         dueBy: m.dueBy,
       }));
 
-      // Fetch pending reward purchases
-      const { data: purchases } = await supabase
-        .from("reward_purchases")
-        .select("id, child_id, reward_id, coins_spent")
-        .in("child_id", ids)
-        .eq("status", "pending")
-        .order("purchased_at", { ascending: false });
-
-      if (!purchases || purchases.length === 0) {
-        setAlerts(missedAlerts);
-        setLoading(false);
-        return;
-      }
-
-      // Fetch reward names
-      const rewardIds = [...new Set(purchases.map(p => p.reward_id))];
-      const { data: rewards } = await supabase
-        .from("rewards")
-        .select("id, name")
-        .in("id", rewardIds);
-      const rewardMap = new Map((rewards || []).map(r => [r.id, r.name]));
-
-      const rewardAlerts: Alert[] = purchases.map(p => ({
+      // Reward asks nobody has answered yet
+      const asks = await fetchPendingRewardAsks(ids).catch(() => []);
+      const rewardAlerts: Alert[] = asks.map(a => ({
         type: "reward_request" as const,
-        id: `reward-${p.id}`,
-        purchaseId: p.id,
-        childId: p.child_id,
-        childName: targetChildren.find(c => c.id === p.child_id)?.name || "Child",
-        rewardName: rewardMap.get(p.reward_id) || "Reward",
-        coins: p.coins_spent,
+        id: `reward-${a.purchaseId}`,
+        purchaseId: a.purchaseId,
+        childId: a.childId,
+        childName: targetChildren.find(c => c.id === a.childId)?.name || "Child",
+        rewardName: a.rewardName,
+        coins: a.coins,
       }));
 
       setAlerts([...rewardAlerts, ...missedAlerts]);
@@ -125,14 +105,14 @@ const AlertsPanel = ({ open, onClose, childId }: AlertsPanelProps) => {
 
       setAlerts(prev => prev.filter(a => a.id !== alert.id));
       toast.success(`Approved: ${alert.rewardName}!`, {
-        description: `${alert.coins} stars deducted from ${alert.childName}`,
+        description: `${alert.coins} star${alert.coins === 1 ? '' : 's'} spent`,
         icon: "🎁",
       });
     } catch (error) {
       console.error("Error approving:", error);
       // The other parent got there first: drop the stale row.
       if (isAlreadyHandled(error)) setAlerts(prev => prev.filter(a => a.id !== alert.id));
-      toast.error(error instanceof Error ? error.message : "Failed to approve request.");
+      toast.error(error instanceof Error ? error.message : "Couldn't approve that. Please try again.");
     } finally {
       setProcessing(prev => { const s = new Set(prev); s.delete(alert.id); return s; });
     }
@@ -148,12 +128,12 @@ const AlertsPanel = ({ open, onClose, childId }: AlertsPanelProps) => {
 
       setAlerts(prev => prev.filter(a => a.id !== alert.id));
       toast("Not this time", {
-        description: `${alert.childName} will see that ${alert.rewardName} wasn't approved`,
+        description: `They will see that ${alert.rewardName} wasn't approved`,
       });
     } catch (error) {
       console.error("Error denying:", error);
       if (isAlreadyHandled(error)) setAlerts(prev => prev.filter(a => a.id !== alert.id));
-      toast.error(error instanceof Error ? error.message : "Failed to deny request.");
+      toast.error(error instanceof Error ? error.message : "Couldn't decline that. Please try again.");
     } finally {
       setProcessing(prev => { const s = new Set(prev); s.delete(alert.id); return s; });
     }
@@ -232,7 +212,7 @@ const AlertsPanel = ({ open, onClose, childId }: AlertsPanelProps) => {
                             {alert.childName} wants {alert.rewardName}
                           </p>
                           <div className="flex items-center gap-1 mt-0.5">
-                            <Star className="w-3 h-3 text-focus-lime fill-focus-lime" strokeWidth={0} />
+                            <Star className="w-3 h-3 text-focus-star fill-focus-star" strokeWidth={0} />
                             <span className="text-12 text-focus-muted">{alert.coins} stars</span>
                           </div>
                         </div>
@@ -307,7 +287,7 @@ const AlertsPanel = ({ open, onClose, childId }: AlertsPanelProps) => {
         open={!!denyAsk}
         onOpenChange={o => { if (!o) setDenyAsk(null); }}
         title={denyAsk ? `Decline ${denyAsk.rewardName}?` : ''}
-        description={denyAsk ? `${denyAsk.childName} keeps their stars and sees your note, then it goes away.` : undefined}
+        description={denyAsk ? 'They keep their stars and see your note, then it goes away.' : undefined}
         noteLabel="Why not this time? (optional)"
         placeholder="Let's save it for the weekend."
         confirmLabel="Decline"

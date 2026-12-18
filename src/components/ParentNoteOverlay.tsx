@@ -79,7 +79,7 @@ const ParentNoteOverlay = ({ note: incoming, child, picture, delayMs = 0, onDone
 
           {isStar ? (
             <div className="flex items-center gap-2">
-              <Star className="w-8 h-8 text-focus-lime fill-current" strokeWidth={0} aria-hidden />
+              <Star className="w-8 h-8 text-focus-star fill-current" strokeWidth={0} aria-hidden />
               <p className="text-24 font-semibold text-focus-lime">
                 +{stars}<span className={words ?? "sr-only"}> star{stars === 1 ? "" : "s"}</span>
               </p>

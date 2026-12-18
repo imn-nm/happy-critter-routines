@@ -1,10 +1,16 @@
 import { cn } from "@/lib/utils";
 import PetPortrait from "@/components/pets/PetPortrait";
 import {
-  PETS, petColourName, petColours, petNick, resolvePetColour, resolvePetId, type PetId,
+  PETS, petColourName, petColours, petNick, resolvePetColour, resolvePetId, type Pet, type PetId,
 } from "@/components/pets/petCatalog";
 
 interface CritterPickerProps {
+  /**
+   * The characters on offer. Wherever a real child's buddy is chosen, pass
+   * offeredPets(saved, chosen) so only the ones a MyToki can draw show.
+   * Left out, every character shows (the design bench).
+   */
+  pets?: Pet[];
   /** The character (children.pet_type). */
   value: string;
   /** Its colour (children.pet_color); null for the character's own. */
@@ -26,15 +32,21 @@ const tileClass = (on: boolean) => cn(
  * then the chosen one's four colours. Changing character starts it in its
  * own colours.
  */
-const CritterPicker = ({ value, colour = null, onChange, childName, className }: CritterPickerProps) => {
+const CritterPicker = ({ pets = PETS, value, colour = null, onChange, childName, className }: CritterPickerProps) => {
   const selected = resolvePetId(value);
   const chosenColour = resolvePetColour(selected, colour);
   const whose = childName ? `${childName}'s buddy` : "Buddy";
 
   return (
     <div className={cn("flex flex-col gap-2", className)}>
-      <div role="radiogroup" aria-label={whose} className="grid grid-cols-5 gap-1.5">
-        {PETS.map(p => {
+      {/* One column per character on offer, so a short row still fills the width. */}
+      <div
+        role="radiogroup"
+        aria-label={whose}
+        className="grid gap-1.5"
+        style={{ gridTemplateColumns: `repeat(${pets.length}, minmax(0, 1fr))` }}
+      >
+        {pets.map(p => {
           const on = p.id === selected;
           return (
             <button

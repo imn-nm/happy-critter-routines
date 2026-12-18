@@ -44,7 +44,7 @@ const ChildNameGate = () => {
               variant="primary"
               onClick={() => navigate("/parent")}
             >
-              Go to Parent Portal
+              Go to parent portal
             </Button>
             <button
               type="button"

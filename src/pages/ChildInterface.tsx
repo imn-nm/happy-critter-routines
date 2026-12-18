@@ -340,7 +340,7 @@ const ChildInterface = ({ childId: propChildId, preview }: ChildInterfaceProps =
         <div className="max-w-2xl mx-auto text-center py-16">
           <p className="text-focus-muted text-14">Child Not Found</p>
           {!propChildId && (
-            <Button variant="outline" onClick={() => navigate("/")} className="mt-3 rounded-full" size="sm">
+            <Button variant="outline" onClick={() => navigate("/kids")} className="mt-3 rounded-full" size="sm">
               Back
             </Button>
           )}
@@ -1887,7 +1887,7 @@ const ChildInterface = ({ childId: propChildId, preview }: ChildInterfaceProps =
                     animate={{ x: Math.cos(angle) * dist, y: Math.sin(angle) * dist - 40, scale: [0, 1.2, 0.9], opacity: [0, 1, 0] }}
                     transition={tMotion({ duration: 1.6, delay: 0.1 + (i % 4) * 0.08, ease: 'easeOut' })}
                   >
-                    <Star className="w-6 h-6 text-focus-lime fill-current" strokeWidth={0} />
+                    <Star className="w-6 h-6 text-focus-star fill-current" strokeWidth={0} />
                   </motion.span>
                 );
               })}

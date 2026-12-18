@@ -55,7 +55,7 @@ const CalendarConnect = () => {
           <div className="flex gap-2">
             <Button size="sm" variant="secondary" onClick={() => syncNow()} disabled={syncing} className="gap-1.5">
               <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
-              Sync Now
+              Sync now
             </Button>
             <Button
               size="sm"

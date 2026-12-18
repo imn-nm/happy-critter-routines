@@ -81,7 +81,7 @@ export const useHolidays = (childId?: string) => {
     },
     onError: (error) => {
       console.error('Error creating holiday:', error);
-      toast.error('Failed to add holiday. Please try again.');
+      toast.error("Couldn't add the holiday. Please try again.");
     },
   });
 
@@ -105,7 +105,7 @@ export const useHolidays = (childId?: string) => {
     },
     onError: (error) => {
       console.error('Error updating holiday:', error);
-      toast.error('Failed to update holiday. Please try again.');
+      toast.error("Couldn't update the holiday. Please try again.");
     },
   });
 
@@ -126,7 +126,7 @@ export const useHolidays = (childId?: string) => {
     },
     onError: (error) => {
       console.error('Error deleting holiday:', error);
-      toast.error('Failed to delete holiday. Please try again.');
+      toast.error("Couldn't delete the holiday. Please try again.");
     },
   });
 

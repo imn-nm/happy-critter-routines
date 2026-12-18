@@ -149,9 +149,23 @@ function pacificIso(date?: string, at?: string) {
   return t > Date.now() + 5 * 60 * 1000 ? undefined : iso; // a handheld clock in the future: use now
 }
 
+/** The day an event belongs to. The handheld's own date when it is believable: today or one of the
+ * last 7 days (it may have been out of reach). Today when the date is missing or in the future (a
+ * wrong clock: it used to be taken as it came, so a "done" could land on a day that has not
+ * happened). null when it is older than that: nothing to save. */
+function eventDay(date?: string): string | null {
+  const today = getPSTDateString();
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) return today;
+  const age = Math.round((Date.parse(today) - Date.parse(date)) / 86400000);
+  return age <= 7 ? date : null;
+}
+
+/** A device id that is not a uuid can never match a row (and makes the database raise an error). */
+const isUuid = (id?: string) => !!id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
 /** Is this row this child's? */
 const owned = async (table: "tasks" | "rewards" | "parent_notes", id: string | undefined, childId: string) => {
-  if (!id) return null;
+  if (!isUuid(id)) return null;
   return must(await db.from(table).select("*").eq("id", id).eq("child_id", childId).maybeSingle());
 };
 
@@ -164,12 +178,14 @@ async function save(childId: string, ev: DeviceEvent) {
     case "task_done":
     case "chore_done": {
       if (!(await owned("tasks", ev.task_id, childId))) return ignored("not this child's task");
+      const day = eventDay(ev.date);
+      if (!day) return ignored("too long ago");
       const { error } = await db.from("task_completions").insert({
         child_id: childId,
         task_id: ev.task_id,
         coins_earned: 0,
         duration_spent: ev.type === "task_done" ? Math.round((ev.value ?? 0) / 60) : 0,
-        date: ev.date && /^\d{4}-\d{2}-\d{2}$/.test(ev.date) ? ev.date : getPSTDateString(),
+        date: day,
         ...(at ? { completed_at: at } : {}),
       });
       if (error && error.code !== "23505") throw error; // 23505: already done today
@@ -189,7 +205,8 @@ async function save(childId: string, ev: DeviceEvent) {
       // a chore checked by mistake on the handheld: today's completion goes, unless a grown-up
       // has already given stars for it (taking those back is the parent's Undo)
       if (!(await owned("tasks", ev.task_id, childId))) return ignored("not this child's task");
-      const date = ev.date && /^\d{4}-\d{2}-\d{2}$/.test(ev.date) ? ev.date : getPSTDateString();
+      const date = eventDay(ev.date);
+      if (!date) return ignored("too long ago");
       const rows = must(await db.from("task_completions").select("id, coins_earned").eq("child_id", childId).eq("task_id", ev.task_id!).eq("date", date)) ?? [];
       if (rows.some((r) => (r.coins_earned ?? 0) > 0)) return ignored("stars given");
       for (const r of rows) must(await db.from("task_completions").delete().eq("id", r.id));
@@ -214,7 +231,8 @@ async function save(childId: string, ev: DeviceEvent) {
       if (!wake || wake.name !== "Wake Up") return ignored("not this child's Wake Up");
       const since = new Date(Date.now() - 20 * 3600 * 1000).toISOString();
       const earlier = must(await db.from("task_sessions").select("started_at").eq("child_id", childId).eq("task_id", wake.id).gte("started_at", since)) ?? [];
-      const day = ev.date && /^\d{4}-\d{2}-\d{2}$/.test(ev.date) ? ev.date : getPSTDateString();
+      const day = eventDay(ev.date);
+      if (!day) return ignored("too long ago");
       if (earlier.some((s) => toPSTDateString(s.started_at) === day)) return ignored("already up");
       const when = at ?? new Date().toISOString();
       must(await db.from("task_sessions").insert({ child_id: childId, task_id: wake.id, kind: "start", started_at: when, is_active: false, ended_at: when }));
@@ -278,7 +296,17 @@ Deno.serve(async (req) => {
     if (req.method === "POST") {
       let ev: DeviceEvent;
       try { ev = await req.json(); } catch { return reply(200, ignored("not JSON")); }
-      return reply(200, await save(device.child_id, ev));
+      try {
+        return reply(200, await save(device.child_id, ev));
+      } catch (e) {
+        // What the database will never take (bad data, a rule it breaks: error classes 22 and 23) is
+        // answered 200 "ignored" too. A 500 had the handheld send it again for ever, oldest first,
+        // with everything the child did afterwards held up behind it.
+        const code = String((e as { code?: unknown })?.code ?? "");
+        if (!/^(22|23)/.test(code)) throw e;
+        console.error("mytoki-device: dropped an event it cannot save", ev.type, code, (e as { message?: string })?.message);
+        return reply(200, ignored(`cannot be saved (${code})`));
+      }
     }
     return reply(405, { error: "GET or POST" });
   } catch (e) {

@@ -135,7 +135,7 @@ const MyTokiConnect = ({ childId, childName, sound, onSound }: MyTokiConnectProp
               <AlertDialogHeader>
                 <AlertDialogTitle>Disconnect this MyToki?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  It stops getting {childName}'s day until you connect it again with a new code.
+                  It stops getting their day until you connect it again with a new code.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -164,7 +164,7 @@ const MyTokiConnect = ({ childId, childName, sound, onSound }: MyTokiConnectProp
         </button>
       )}
       {!devices.length && !token && !loading && (
-        <Caption>The MyToki handheld shows {childName}'s day and sends back what they do on it.</Caption>
+        <Caption>The MyToki handheld shows their day and sends back what they do on it.</Caption>
       )}
     </div>
   );

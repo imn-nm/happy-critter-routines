@@ -152,7 +152,7 @@ const StreaksCard = ({ child, tasks, streaks, onGiveStars }: Props) => {
 
             {owed.map(date => (
               <div key={date} className="flex items-center gap-sp-3 rounded-[14px] bg-focus-raised px-3 py-2">
-                <Star className="w-4 h-4 shrink-0 text-focus-lime" strokeWidth={2} />
+                <Star className="w-4 h-4 shrink-0 text-focus-star" strokeWidth={2} />
                 <p className="flex-1 min-w-0 text-[13px] leading-[18px] text-focus-text">
                   {streak.goal} {streakUnit(streak, streak.goal)} in a row{date === today ? " today" : ""}
                 </p>
@@ -167,7 +167,7 @@ const StreaksCard = ({ child, tasks, streaks, onGiveStars }: Props) => {
                       await sendParentNote(child.id, `${streak.goal} ${streakUnit(streak, streak.goal)} in a row: ${streak.title}`, { kind: "star", stars: streak.stars });
                       toast.success(`${streak.stars} stars given`);
                     }, "Couldn't give the stars. Try again.")}
-                    className="shrink-0 min-h-11 px-4 rounded-[14px] bg-focus-lime text-focus-bg text-[14px] font-semibold disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+                    className="shrink-0 min-h-11 px-4 rounded-[14px] bg-focus-lime text-focus-bg text-[14px] font-semibold disabled:bg-focus-raised/60 disabled:text-focus-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
                   >
                     Give ★{streak.stars}
                   </button>
@@ -245,7 +245,7 @@ const StreaksCard = ({ child, tasks, streaks, onGiveStars }: Props) => {
             <button
               type="submit"
               disabled={busy}
-              className="min-h-12 rounded-[14px] bg-focus-lime text-focus-bg text-[15px] font-semibold disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
+              className="min-h-12 rounded-[14px] bg-focus-lime text-focus-bg text-[15px] font-semibold disabled:bg-focus-raised/60 disabled:text-focus-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-lavender"
             >
               Start streak
             </button>

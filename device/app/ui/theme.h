@@ -74,7 +74,7 @@
 
 /* ---- type: the MyToki 2/ text styles ---- */
 #define F_CLOCK_LINE (&font_pop500_22)   /* Clock 22 ("You earned it!") */
-#define F_HEADER_CLOCK (&font_pop500_18) /* the Header's clock above the title: 18, muted */
+#define F_HEADER_CLOCK (&font_pop500_20) /* the Header's clock above the title: 20, muted (was 18, under the smallest a child reads; audit, 2026-12-17) */
 #define F_TITLE      (&font_pop700_30)   /* Title 30, Poppins Bold */
 #define F_DISPLAY    (&font_mon700_32)   /* Display 32: celebrations */
 #define F_CLOCK      (&font_mon600_52)   /* Big number 52: the night clock, the pairing code (digits) */

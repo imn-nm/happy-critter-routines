@@ -74,7 +74,7 @@ export const useTaskSessions = (childId?: string) => {
       return row;
     } catch (error) {
       console.error('Error starting session:', error);
-      toast({ title: 'Error', description: 'Failed to start timer', variant: 'destructive' });
+      toast({ title: "Couldn't start the timer", description: "Please try again.", variant: 'destructive' });
       throw error;
     }
   };
@@ -92,7 +92,7 @@ export const useTaskSessions = (childId?: string) => {
       return data;
     } catch (error) {
       console.error('Error ending session:', error);
-      toast({ title: 'Error', description: 'Failed to stop timer', variant: 'destructive' });
+      toast({ title: "Couldn't stop the timer", description: "Please try again.", variant: 'destructive' });
       throw error;
     }
   };

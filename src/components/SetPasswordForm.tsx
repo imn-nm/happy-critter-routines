@@ -68,7 +68,7 @@ const SetPasswordForm = () => {
             </div>
             {error && <p className="text-14 text-focus-coral">{error}</p>}
             <Button type="submit" disabled={busy} className="w-full">
-              Set Password
+              Set password
             </Button>
           </form>
         </div>

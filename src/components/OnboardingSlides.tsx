@@ -35,7 +35,7 @@ const SLIDES: Slide[] = [
     key: "welcome",
     Visual: TimeMovesVisual,
     title: "Help Them Learn How Time Moves.",
-    body: "Biscuit follows the day in real time, helping your child see time passing and learn when to move on. There’s no play or pause—the day keeps moving.",
+    body: "Biscuit follows the day in real time, helping your child see time passing and learn when to move on. There’s no play or pause. The day keeps moving.",
   },
   {
     key: "task-types",
@@ -67,13 +67,13 @@ const SLIDES: Slide[] = [
     key: "worm",
     Visual: WormVisual,
     title: "The Worm Eats Into Fun Time",
-    body: "You choose which activities are nice to have, like TV or gaming. When a must-finish task runs late, the worm eats into that fun time.\n\nThis helps children see that there’s only so much time in a day—spending longer on one thing leaves less time for another.",
+    body: "You choose which activities are nice to have, like TV or gaming. When a must-finish task runs late, the worm eats into that fun time.\n\nThis helps children see that there’s only so much time in a day: spending longer on one thing leaves less time for another.",
   },
   {
     key: "wheel",
     Visual: WheelVisual,
     title: "Ideas for Free Time",
-    body: "You fill the activity wheel with ideas like drawing, Lego, or playing outside. When your child has free time, they can spin the wheel to pick something to do—helping them make choices on their own.",
+    body: "You fill the activity wheel with ideas like drawing, Lego, or playing outside. When your child has free time, they can spin the wheel to pick something to do, helping them make choices on their own.",
   },
   {
     key: "stars",

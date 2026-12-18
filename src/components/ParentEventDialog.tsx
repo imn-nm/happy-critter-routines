@@ -110,7 +110,7 @@ const ParentEventDialog = ({
 
             <div className="space-y-2">
               <div className="flex min-h-11 items-center justify-between">
-                <Label htmlFor="event-has-time" className="text-[13px] font-medium text-focus-muted">Set a Time</Label>
+                <Label htmlFor="event-has-time" className="text-[13px] font-medium text-focus-muted">Set a time</Label>
                 <Switch
                   id="event-has-time"
                   checked={hasTime}
@@ -125,7 +125,7 @@ const ParentEventDialog = ({
                   onChange={(v) => setFormData({ ...formData, time: v })}
                 />
               ) : (
-                <p className="text-[12px] text-focus-muted">All day — no specific time.</p>
+                <p className="text-[12px] text-focus-muted">All day, no set time.</p>
               )}
             </div>
 
@@ -142,7 +142,7 @@ const ParentEventDialog = ({
             </div>
 
             <p className="text-[12px] text-focus-muted">
-              Only you see this — it never shows up on your child's schedule.
+              Only you see this. It never shows up on your child's schedule.
             </p>
           </div>
 
@@ -150,7 +150,7 @@ const ParentEventDialog = ({
             <Button type="button" variant="ghost" onClick={handleClose} disabled={isLoading} className="h-11 px-5 rounded-[14px] bg-focus-surface text-[14px] font-semibold text-focus-muted hover:bg-focus-raised hover:text-focus-muted">
               Cancel
             </Button>
-            <Button type="submit" variant="ghost" disabled={isLoading} className="h-11 px-5 rounded-[14px] bg-focus-lime text-[14px] font-semibold text-focus-bg hover:bg-focus-lime/90">
+            <Button type="submit" variant="primary" disabled={isLoading} className="h-11 px-5 rounded-[14px] bg-focus-lime text-[14px] font-semibold text-focus-bg hover:bg-focus-lime/90">
               {isLoading ? 'Saving…' : event ? 'Update Event' : 'Add Event'}
             </Button>
           </DialogFooter>
